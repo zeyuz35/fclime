@@ -1,0 +1,439 @@
+---
+title: "Benchmarking fastclime"
+author: "Ze Yu Zhong"
+date: today
+date-format: "MMMM YYYY"
+engine: knitr
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    code-fold: true
+    code-summary: "Show code"
+    html-math-method: mathjax
+vignette: >
+  %\VignetteIndexEntry{Benchmarking fastclime}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+options(knitr.kable.NA = "\u2014")
+suppressPackageStartupMessages(library(fastclime))
+
+# Cached results from inst/benchmarks/benchmark_CLIME.R --------------------------
+bench_res <- readRDS(
+  system.file("extdata", "benchmark_CLIME.rds", package = "fastclime")
+)
+res <- bench_res$results
+meta <- bench_res$meta
+
+## Display labels --------------------------------------------------------------
+solver_labels <- c(
+  fastclime_1t = "fastclime (1 thread)",
+  fastclime_4t = "fastclime (4 threads)",
+  highs_native = "HiGHS",
+  gurobi_native = "Gurobi",
+  MOSEK_native = "MOSEK",
+  coptr_native = "COPT",
+  flare_CLIME = "flare (ADMM)",
+  CVXR_ECOS = "CVXR (ECOS)"
+)
+case_labels <- c(
+  sugm_band_g1 = "Band, g = 1",
+  band_g3 = "Band, g = 3",
+  hub_g6 = "Hub",
+  cluster_g8 = "Cluster",
+  scale_free = "Scale-free",
+  band_d100 = "Band, g = 3",
+  band_d200 = "Band, g = 3",
+  band_d400 = "Band, g = 3",
+  eyedata = "Eye disease (real)"
+)
+res$solver <- factor(
+  res$solver,
+  levels = intersect(names(solver_labels), res$solver)
+)
+res$case <- factor(res$case, levels = unique(res$case))
+case_info <- res[!duplicated(res$case), c("case", "n", "d", "lambda", "path_len")]
+case_rows <- sprintf(
+  "%s (n = %d, d = %d)",
+  case_labels[as.character(case_info$case)],
+  case_info$n,
+  case_info$d
+)
+
+# Inputs: metric column name in res.
+# Output: case-by-solver matrix with display row and column names.
+wide_metric <- function(metric) {
+  ret_mat <- tapply(res[[metric]], list(res$case, res$solver), identity)
+  dimnames(ret_mat) <- list(case_rows, solver_labels[colnames(ret_mat)])
+  return(ret_mat)
+}
+
+runtime_ms <- wide_metric("median_ms")
+memory_mb <- wide_metric("mem_alloc_mb")
+
+## Headline ratios -------------------------------------------------------------
+LP_solvers <- intersect(
+  c("HiGHS", "Gurobi", "MOSEK", "COPT"),
+  colnames(runtime_ms)
+)
+fc_1t <- runtime_ms[, "fastclime (1 thread)"]
+speedup_LP <- runtime_ms[, LP_solvers, drop = FALSE] / fc_1t
+speedup_flare <- runtime_ms[, "flare (ADMM)"] / fc_1t
+fmt_x <- function(x) {
+  return(formatC(x, format = "f", digits = if (x < 10) 1L else 0L))
+}
+```
+
+## Overview
+
+A precision matrix $\Omega = \Sigma^{-1}$ is the inverse of a covariance
+matrix. Its zero pattern encodes conditional independence: in a Gaussian
+graphical model, variables $j$ and $k$ share an edge exactly when
+$\Omega_{jk} \neq 0$. Estimating a *sparse* precision matrix therefore recovers
+the network of direct relationships between variables, which is the core task
+behind gene networks, portfolio construction, and many other applications.
+
+CLIME (Cai, Liu and Luo, 2011) is a popular estimator for this problem. It
+reduces to one linear program per column of $\Omega$, controlled by a tuning
+parameter $\lambda$. In practice $\lambda$ is never known in advance, so users
+need solutions over a whole grid of $\lambda$ values.
+
+`fastclime` solves CLIME with the **parametric simplex method** (Pang, Liu and
+Vanderbei, 2014). Instead of solving a fresh linear program for each $\lambda$,
+it traces every column's solution continuously as $\lambda$ decreases. A single
+call to `fastclime()` returns the **entire regularization path**, and
+`fastclime.selector()` reads off the estimate at any $\lambda$ on that path
+without solving anything again. This vignette shows what that looks like in
+practice and how it compares with general-purpose linear programming solvers
+and with the ADMM solver in `flare`.
+
+## The CLIME Problem
+
+Given a sample covariance matrix $\hat{\Sigma}$, CLIME solves
+
+$$
+\hat{\Omega} = \arg\min_{\Omega} \lVert \Omega \rVert_1
+\quad \text{subject to} \quad
+\lVert \hat{\Sigma} \Omega - I \rVert_\infty \le \lambda,
+$$
+
+where $\lVert \cdot \rVert_1$ sums absolute entries and
+$\lVert \cdot \rVert_\infty$ takes the largest absolute entry. The problem
+splits into $d$ independent linear programs, one per column, and the column
+solutions are then symmetrized by keeping the smaller-magnitude entry of each
+pair $(\hat{\Omega}_{jk}, \hat{\Omega}_{kj})$. Larger $\lambda$ gives sparser
+estimates.
+
+## Quick Example
+
+We simulate $n = 200$ observations from a $d = 50$ dimensional Gaussian whose
+precision matrix has a hub structure, then compute the full CLIME path down to
+$\lambda = 0.1$.
+
+```{r quick-fit}
+set.seed(27935248L)
+sim <- fastclime.generator(n = 200, d = 50, graph = "hub", verbose = FALSE)
+fit <- suppressMessages(fastclime(sim$data, lambda.min = 0.1))
+fit
+```
+
+The fitted object stores the whole path. Plotting it shows how the estimated
+graph fills in as $\lambda$ decreases.
+
+```{r quick-path, fig.width = 6, fig.height = 4}
+plot(fit)
+```
+
+Any $\lambda$ on the path is available immediately. The sparsity of the
+estimate at several values costs only a lookup:
+
+```{r quick-select}
+lambda_grid <- c(0.4, 0.3, 0.2, 0.15, 0.1)
+path_sparsity <- vapply(
+  lambda_grid,
+  function(lam) {
+    return(fastclime.selector(fit$lambdamtx, fit$icovlist, lam)$sparsity)
+  },
+  numeric(1L)
+)
+knitr::kable(
+  data.frame(lambda = lambda_grid, sparsity = round(path_sparsity, 4)),
+  col.names = c("$\\lambda$", "Edge density")
+)
+```
+
+A common default is $\lambda = \sqrt{\log(d) / n}$. At that value we compare
+the estimated graph against the true graph used to simulate the data.
+
+```{r quick-graph, fig.width = 8, fig.height = 4}
+lambda_theory <- sqrt(log(50) / 200)
+sel <- fastclime.selector(fit$lambdamtx, fit$icovlist, lambda_theory)
+
+true_adj <- as.matrix(sim$theta) != 0
+est_adj <- as.matrix(sel$adaj) != 0
+upper_idx <- upper.tri(true_adj)
+true_positive_rate <- sum(est_adj & true_adj & upper_idx) /
+  sum(true_adj & upper_idx)
+false_positive_rate <- sum(est_adj & !true_adj & upper_idx) /
+  sum(!true_adj & upper_idx)
+
+true_graph <- igraph::graph_from_adjacency_matrix(true_adj, mode = "undirected")
+est_graph <- igraph::graph_from_adjacency_matrix(est_adj, mode = "undirected")
+graph_layout <- igraph::layout_with_fr(true_graph)
+old_par <- par(mfrow = c(1, 2), mar = c(0, 0, 2, 0))
+plot(
+  true_graph,
+  layout = graph_layout,
+  vertex.size = 5,
+  vertex.label = NA,
+  vertex.color = "steelblue",
+  main = "True graph"
+)
+plot(
+  est_graph,
+  layout = graph_layout,
+  vertex.size = 5,
+  vertex.label = NA,
+  vertex.color = "firebrick",
+  main = sprintf("fastclime, lambda = %.3f", lambda_theory)
+)
+par(old_par)
+```
+
+At $\lambda = `r round(lambda_theory, 3)`$ the estimate recovers
+`r round(100 * true_positive_rate)`% of the true edges with a false positive
+rate of `r round(100 * false_positive_rate, 1)`%.
+
+## Solvers Compared
+
+The benchmark solves the same CLIME problems with each solver below.
+
+| Solver | Method | Licence | Path strategy |
+|---|---|---|---|
+| `fastclime` | Parametric simplex | Open source (GPL-2) | One run gives the full path; any $\lambda$ selected afterwards |
+| HiGHS (`highs`) | Dual simplex | Open source (MIT) | One LP per column and $\lambda$, warm-started |
+| Gurobi (`gurobi`) | Dual simplex | Commercial | One LP per column and $\lambda$, warm-started |
+| MOSEK (`Rmosek`) | Dual simplex | Commercial | One LP per column and $\lambda$, warm-started |
+| COPT (`coptr`) | Dual simplex | Commercial | One LP per column and $\lambda$, solved from scratch |
+| `flare` | ADMM (approximate) | Open source (GPL-2) | Iterative solve per $\lambda$ |
+| `CVXR` + ECOS | Interior point via a modelling layer | Open source | One matrix LP per $\lambda$ |
+
+Every solver except the 4-thread `fastclime` run uses a single thread. The
+commercial solvers appear here through cached results only; you do not need
+them to use `fastclime` or to build this vignette.
+
+## Benchmark Design
+
+- **Data.** The simulated cases are the graph structures from the `flare`
+  documentation (band, hub, cluster, and scale-free), generated with
+  `flare::sugm.generator()`. A band-graph sweep with $n = 200$ and
+  $d \in \{50, 100, 200, 400\}$ shows how cost grows with dimension. The real
+  data case is the eye disease dataset bundled with `flare`
+  ($n = 120$, $d = 200$).
+- **Identical problems.** Every solver receives the same perturbed covariance
+  matrix $\hat{\Sigma} + I / \sqrt{n}$, which matches the `flare::sugm()`
+  default, and the same `r meta$n_lambda_grid`-point log-spaced $\lambda$ grid
+  from $\lambda_{\max}$ down to
+  $`r meta$lambda_min_ratio` \lambda_{\max}$.
+- **What is timed.** Each timing covers the full grid. For `fastclime` that
+  includes computing the path *and* selecting the estimate at every grid
+  value. Times are medians over `r meta$bench_iterations` repetitions (one
+  repetition for the slowest solvers when $d \ge 150$).
+- **Reference solution.** Accuracy is measured against an exact solution from
+  `CVXR` when $d \le `r meta$CVXR_max_dim`$ and from HiGHS otherwise.
+
+```{r design-table}
+knitr::kable(
+  data.frame(
+    case = case_labels[as.character(case_info$case)],
+    n = case_info$n,
+    d = case_info$d,
+    lambda = case_info$lambda,
+    path_len = case_info$path_len
+  ),
+  col.names = c(
+    "Case",
+    "n",
+    "d",
+    "Smallest $\\lambda$",
+    "fastclime path steps"
+  ),
+  row.names = FALSE
+)
+```
+
+```{r machine-table}
+knitr::kable(
+  data.frame(
+    item = c("Date", "CPU", "R", "BLAS", names(meta$packages)),
+    value = c(
+      format(meta$date),
+      meta$cpu,
+      meta$r_version,
+      basename(meta$blas),
+      unname(meta$packages)
+    )
+  ),
+  col.names = c("Run environment", ""),
+  row.names = FALSE
+)
+```
+
+## Results
+
+### Runtime
+
+Median wall-clock time in milliseconds to solve the full $\lambda$ grid.
+
+```{r runtime-table}
+knitr::kable(runtime_ms, digits = 1L, format.args = list(big.mark = ","))
+```
+
+RUNTIME_PROSE
+
+```{r runtime-scaling, fig.width = 7, fig.height = 4.5}
+sweep_idx <- res$case %in% c("band_g3", "band_d100", "band_d200", "band_d400")
+sweep_res <- res[sweep_idx, ]
+sweep_solvers <- levels(droplevels(sweep_res$solver))
+line_cols <- seq_along(sweep_solvers)
+old_par <- par(mar = c(4.5, 4.5, 1, 9), xpd = FALSE)
+plot(
+  NA,
+  xlim = range(sweep_res$d),
+  ylim = range(sweep_res$median_ms),
+  log = "xy",
+  xaxt = "n",
+  xlab = "Dimension d (band graph, n = 200)",
+  ylab = "Median time (ms, log scale)"
+)
+axis(1, at = sort(unique(sweep_res$d)))
+for (solver_idx in seq_along(sweep_solvers)) {
+  solver_res <- sweep_res[sweep_res$solver == sweep_solvers[solver_idx], ]
+  solver_res <- solver_res[order(solver_res$d), ]
+  lines(
+    solver_res$d,
+    solver_res$median_ms,
+    type = "b",
+    pch = 19,
+    col = line_cols[solver_idx],
+    lwd = 2
+  )
+}
+par(xpd = TRUE)
+legend(
+  "topright",
+  inset = c(-0.38, 0),
+  legend = solver_labels[sweep_solvers],
+  col = line_cols,
+  pch = 19,
+  lwd = 2,
+  bty = "n",
+  cex = 0.85
+)
+par(old_par)
+```
+
+### Memory
+
+Memory allocated by R during each run, in megabytes. This counts R-side
+allocations only: memory used internally by compiled solver libraries is not
+included, so the figures understate the true footprint of HiGHS, Gurobi,
+MOSEK, and COPT.
+
+```{r memory-table}
+knitr::kable(memory_mb, digits = 1L, format.args = list(big.mark = ","))
+```
+
+MEMORY_PROSE
+
+### Solution Quality
+
+The CLIME linear program usually has many optimal solutions, so two correct
+solvers can return different matrices. Correctness is judged instead by two
+properties every exact solution shares:
+
+- **Feasibility.** The largest constraint violation
+  $\max_{jk} |(\hat{\Sigma}\hat{\Omega} - I)_{jk}| - \lambda$ after
+  symmetrization. Values at or below zero mean every constraint holds.
+- **Objective.** The $\ell_1$ norm $\lVert \hat{\Omega} \rVert_1$ relative to
+  the reference solution.
+
+For simulated data, the relative Frobenius error against the true precision
+matrix, $\lVert \hat{\Omega} - \Omega \rVert_F / \lVert \Omega \rVert_F$,
+shows estimation accuracy. All three are measured at the smallest $\lambda$
+on the grid.
+
+```{r quality-table}
+ref_solver <- ifelse(res$reference == "CVXR", "CVXR_ECOS", "highs_native")
+ref_l1 <- res$l1_norm[match(
+  paste(res$case, ref_solver),
+  paste(res$case, res$solver)
+)]
+res$l1_gap_pct <- 100 * (res$l1_norm / ref_l1 - 1)
+quality_tbl <- data.frame(
+  solver = solver_labels[levels(res$solver)],
+  max_viol = tapply(res$max_viol, res$solver, max),
+  l1_gap = tapply(res$l1_gap_pct, res$solver, function(x) {
+    return(max(abs(x)))
+  }),
+  frob_true = tapply(res$frob_vs_true, res$solver, median, na.rm = TRUE)
+)
+knitr::kable(
+  quality_tbl,
+  col.names = c(
+    "Solver",
+    "Worst constraint violation",
+    "Worst $\\ell_1$ gap to reference (%)",
+    "Median error vs. true $\\Omega$"
+  ),
+  digits = c(0L, 4L, 2L, 3L),
+  row.names = FALSE
+)
+```
+
+QUALITY_PROSE
+
+## Takeaways
+
+TAKEAWAYS
+
+## Reproducing the Benchmark
+
+The script that produced these results ships with the package. Its installed
+location is
+
+```{r reproduce, eval = FALSE}
+#| code-fold: false
+system.file("benchmarks", "benchmark_CLIME.R", package = "fastclime")
+```
+
+Run it from the root of a `fastclime` source checkout so the results are
+written to `inst/extdata/benchmark_CLIME.rds`:
+
+```bash
+Rscript inst/benchmarks/benchmark_CLIME.R
+```
+
+It requires `highs`, `flare`, `CVXR`, `Matrix`, and `bench` from CRAN.
+Gurobi, MOSEK, and COPT need their own licences (free academic licences are
+available from each vendor). Any commercial solver that is not installed or
+not licensed is skipped automatically. Absolute timings depend on hardware,
+so compare the ratios between solvers rather than the raw numbers.
+
+## References
+
+- Cai, T., Liu, W. and Luo, X. (2011). A constrained $\ell_1$ minimization
+  approach to sparse precision matrix estimation. *Journal of the American
+  Statistical Association*, 106(494), 594–607.
+- Pang, H., Liu, H. and Vanderbei, R. (2014). The fastclime package for linear
+  programming and large-scale precision matrix estimation in R. *Journal of
+  Machine Learning Research*, 15, 489–493.
+- Li, X., Zhao, T., Yuan, X. and Liu, H. (2015). The flare package for high
+  dimensional linear regression and precision matrix estimation in R.
+  *Journal of Machine Learning Research*, 16, 553–557.
+- Huangfu, Q. and Hall, J. A. J. (2018). Parallelizing the dual revised
+  simplex method. *Mathematical Programming Computation*, 10(1), 119–142.
