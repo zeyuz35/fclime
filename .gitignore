@@ -71,3 +71,5 @@ Thumbs.db
 .*.swo
 *.bak
 *.tmp
+
+man/
