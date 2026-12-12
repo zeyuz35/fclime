@@ -46,3 +46,7 @@
 ^\.rumdl\.toml$
 ^\.rumdl_cache$
 (^|/)AGENTS\.md$
+
+^vignettes/\.quarto$
+^vignettes/.*[.]html$
+^vignettes/.*_files$
