@@ -267,6 +267,84 @@ linters: local({
     )
   )
   global_env_ops <- lintr::default_undesirable_operators[c("<<-", "->>")]
+  # Canonical casing of model, method, solver, and paper acronyms in name
+  # segments split on `.`, `_`, and `-`. Acronyms that collide with lowercase
+  # words or package APIs stay out (e.g., VAR, CI, CV, ML).
+  acronyms <- c(
+    "ADMM", "AIC", "BIC", "CLIME", "COPT", "CVXR", "ECOS", "LASSO", "LP",
+    "LU", "MLE", "MOSEK", "OLS", "PCA", "PSD", "SCS",
+    "BK17", "CLL11", "PLV14", "ZKL15"
+  )
+  acronym_fix <- function(nms) {
+    vapply(
+      nms,
+      function(nm) {
+        parts <- strsplit(nm, "(?<=[._-])|(?=[._-])", perl = TRUE)[[1L]]
+        hit <- match(toupper(parts), toupper(acronyms))
+        parts[!is.na(hit)] <- acronyms[hit[!is.na(hit)]]
+        paste(parts, collapse = "")
+      },
+      "",
+      USE.NAMES = FALSE
+    )
+  }
+  # Public API names keep their published casing: formals of exported
+  # functions and registered S3 methods, plus string choices in their
+  # defaults. Parsed once per package root.
+  api_cache <- new.env(parent = emptyenv())
+  public_api_names <- function(filename) {
+    root <- dirname(normalizePath(filename, mustWork = FALSE))
+    while (
+      !file.exists(file.path(root, "DESCRIPTION")) &&
+        root != dirname(root)
+    ) {
+      root <- dirname(root)
+    }
+    if (is.null(api_cache[[root]])) {
+      ns <- pkg_namespace(file.path(root, "R", "_"))
+      def_xp <- paste0(
+        "/exprlist/expr[LEFT_ASSIGN or EQ_ASSIGN]",
+        "[expr[1]/SYMBOL and expr[2]/FUNCTION]"
+      )
+      paths <- list.files(
+        file.path(root, "R"),
+        "\\.[Rr]$",
+        full.names = TRUE
+      )
+      api_cache[[root]] <- unlist(lapply(paths, function(path) {
+        xml <- xml2::read_xml(xmlparsedata::xml_parse_data(
+          parse(path, keep.source = TRUE)
+        ))
+        defs <- xml2::xml_find_all(xml, def_xp)
+        fn_nms <- gsub(
+          "`",
+          "",
+          xml2::xml_text(xml2::xml_find_first(defs, "expr[1]/SYMBOL"))
+        )
+        fn_xml <- xml2::xml_find_all(
+          defs[is_exported_name(ns, fn_nms) | fn_nms %in% ns$methods],
+          "expr[2]"
+        )
+        c(
+          xml2::xml_text(xml2::xml_find_all(fn_xml, "SYMBOL_FORMALS")),
+          gsub(
+            "^[\"']|[\"']$",
+            "",
+            xml2::xml_text(xml2::xml_find_all(
+              fn_xml,
+              "expr[following-sibling::OP-RIGHT-PAREN]//STR_CONST"
+            ))
+          )
+        )
+      }))
+    }
+    api_cache[[root]]
+  }
+  # Calls whose argument names bind new names chosen by the author.
+  binding_calls <- c(
+    "list", "c", "structure", "data.frame", "tibble", "data.table",
+    "mutate", "transmute", "summarise", "summarize", "rename"
+  )
   # Linter configuration -------------------------------------------------------
   linters_with_defaults(
     # Defaults & overrides -----------------------------------------------------
@@ -469,9 +547,52 @@ linters: local({
       "Vague name. Use a descriptive snake_case name or an uppercase matrix name."
     ),
     no_fit_name_linter = assign_name_linter(
-      function(nm) grepl("^fit$|^fit_|_fit$", nm),
-      "Do not use `fit` in names. Use `<class>_obj` or a role name."
+      function(nm) grepl("^fits?$|^fits?_|_fits?$", nm),
+      "Do not use `fit` or `fits` in names. Use `<class>_obj` or a role name."
     ),
+    acronym_case_linter = file_linter(function(se) {
+      # Direct name children of the target: `x <-`, `obj$x <-`, `obj@x <-`.
+      xp <- paste(
+        "//*[LEFT_ASSIGN or EQ_ASSIGN]/expr[1]/*[self::SYMBOL or self::SLOT]",
+        "//expr[RIGHT_ASSIGN]/expr[2]/*[self::SYMBOL or self::SLOT]",
+        "//SYMBOL_FORMALS",
+        "//forcond/SYMBOL",
+        sprintf("//expr[%s]/SYMBOL_SUB", call_xp(binding_calls)),
+        sep = " | "
+      )
+      nodes <- xml2::xml_find_all(se$full_xml_parsed_content, xp)
+      nms <- gsub("`", "", xml2::xml_text(nodes))
+      fixed <- acronym_fix(nms)
+      bad <- fixed != nms & !nms %in% public_api_names(se$filename)
+      lints <- lintr::xml_nodes_to_lints(
+        nodes[bad],
+        se,
+        sprintf(
+          "Use canonical acronym casing: `%s`, not `%s`.",
+          fixed[bad],
+          nms[bad]
+        )
+      )
+      file_nm <- basename(se$filename)
+      file_fix <- acronym_fix(file_nm)
+      if (file_fix != file_nm) {
+        lints <- c(
+          lints,
+          list(lintr::Lint(
+            filename = se$filename,
+            line_number = 1L,
+            column_number = 1L,
+            type = "style",
+            message = sprintf(
+              "Rename file to canonical acronym casing: `%s`.",
+              file_fix
+            ),
+            line = se$file_lines[[1L]]
+          ))
+        )
+      }
+      lints
+    }),
     no_function_name_linter = assign_name_linter(
       function(nm) nm %in% banned_fns,
       function(nm) {
