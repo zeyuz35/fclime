@@ -83,5 +83,4 @@ devtools::test()
 ## Style
 
 - R code: roxygen2 for docs (`roxygen2::roxygenize()`)
-- C code: use `memory.h` and `FC_CALLOC`/`FC_FREE` macros. Do not use legacy `myalloc.h` assigning MACROs.
-- Compiled artifacts (`.o`, `.so`) are committed — do not edit
+- C code: use `memory.h` and `FC_CALLOC`/`FC_FREE` macros.
