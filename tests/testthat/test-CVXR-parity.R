@@ -15,7 +15,7 @@ test_that("fastclime matches CVXR ground truth", {
   # Use identical centered ML covariance in both CVXR and fastclime.
   Sigma <- cov(X) * (1 - 1 / n_obs)
 
-  cvxr_obj <- CLIME_CVXR(X = X, Sigma = Sigma, lambda = 0.1, solver = "SCS")
+  CVXR_obj <- CLIME_CVXR(X = X, Sigma = Sigma, lambda = 0.1, solver = "SCS")
   fastclime_obj <- suppressMessages(
     fastclime(Sigma, lambda.min = 0.05, nlambda = 50)
   )
@@ -25,12 +25,12 @@ test_that("fastclime matches CVXR ground truth", {
     lambda = 0.1
   )
 
-  Omega_cvxr <- cvxr_obj$Omega
+  Omega_CVXR <- CVXR_obj$Omega
   Omega_fastclime <- fastclime_selector_obj$icov
 
-  frob_error <- sqrt(sum((Omega_cvxr - Omega_fastclime)^2)) /
-    sqrt(sum(Omega_cvxr^2))
-  correlation <- cor(c(Omega_cvxr), c(Omega_fastclime))
+  frob_error <- sqrt(sum((Omega_CVXR - Omega_fastclime)^2)) /
+    sqrt(sum(Omega_CVXR^2))
+  correlation <- cor(c(Omega_CVXR), c(Omega_fastclime))
 
   expect_lt(frob_error, 0.15)
   expect_gt(correlation, 0.95)

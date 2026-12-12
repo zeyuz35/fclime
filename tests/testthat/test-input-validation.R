@@ -31,33 +31,33 @@ test_that("dantzig validates dimensions and non-finite inputs", {
 
 test_that("fastlp and paralp validate finiteness, dimensions, and signs", {
   A <- matrix(c(-1, -1, 0, 1, -2, 1), nrow = 3)
-  b_lp <- c(-1, -2, 1)
-  c_lp <- c(-2, 3)
+  b_LP <- c(-1, -2, 1)
+  c_LP <- c(-2, 3)
 
   expect_error(
-    fastlp(c(NA, 3), A, b_lp),
+    fastlp(c(NA, 3), A, b_LP),
     "obj must be a finite numeric vector"
   )
   A_inf <- A
   A_inf[1, 1] <- Inf
   expect_error(
-    paralp(c_lp, A_inf, b_lp, c(1, 1), c(1, 1, 1)),
+    paralp(c_LP, A_inf, b_LP, c(1, 1), c(1, 1, 1)),
     "mat must be a finite numeric matrix"
   )
 
-  expect_error(fastlp(c_lp, A, c(-1, -2)), "Dimensions do not match!")
+  expect_error(fastlp(c_LP, A, c(-1, -2)), "Dimensions do not match!")
   expect_error(
-    paralp(c_lp, A, b_lp, c(1, 1), c(1, 1)),
+    paralp(c_LP, A, b_LP, c(1, 1), c(1, 1)),
     "Dimensions do not match!"
   )
 
   # Isolate obj_bar < 0 and rhs_bar < 0 guards independently.
   expect_error(
-    paralp(c_lp, A, b_lp, c(-1, 1), c(1, 1, 1)),
+    paralp(c_LP, A, b_LP, c(-1, 1), c(1, 1, 1)),
     "The perturbation vector obj_bar and rhs_bar must be nonnegative"
   )
   expect_error(
-    paralp(c_lp, A, b_lp, c(1, 1), c(-1, 1, 1)),
+    paralp(c_LP, A, b_LP, c(1, 1), c(-1, 1, 1)),
     "The perturbation vector obj_bar and rhs_bar must be nonnegative"
   )
 })

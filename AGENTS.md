@@ -13,7 +13,7 @@ The fastclime C implementation must produce results consistent with CVXR.
 **Running tests:**
 
 ```bash
-devtools::test(filter = "cvxr")      # Vanilla ground truth tests
+devtools::test(filter = "CVXR")      # Vanilla ground truth tests
 ```
 
 **Tolerances:**

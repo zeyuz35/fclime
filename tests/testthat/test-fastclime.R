@@ -347,11 +347,11 @@ test_that("fastclime.selector picks columns, symmetrizes, and builds adaj", {
 
 test_that("fastlp recovers exact vertex and detects infeasible/unbounded LPs", {
   A <- matrix(c(-1, -1, 0, 1, -2, 1), nrow = 3)
-  b_lp <- c(-1, -2, 1)
-  c_lp <- c(-2, 3)
+  b_LP <- c(-1, -2, 1)
+  c_LP <- c(-2, 3)
 
   expect_equal(
-    suppressMessages(fastlp(c_lp, A, b_lp)),
+    suppressMessages(fastlp(c_LP, A, b_LP)),
     c(2, 1),
     tolerance = 1e-6
   )
