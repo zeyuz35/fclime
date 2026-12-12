@@ -7,60 +7,91 @@
 fastclime(x, lambda.min = 0.1, nlambda = 50, sparsity = TRUE, nthreads = 1L)
 }
 \arguments{
-\item{x}{There are 2 options: (1) \code{x} is an \code{n} by \code{d} data matrix (2) a \code{d} by \code{d} sample covariance matrix. The program automatically identifies the input matrix by checking the symmetry. (\code{n} is the sample size and \code{d} is the dimension)}
+\item{x}{Either an \code{n} by \code{d} data matrix or a \code{d} by \code{d}
+sample covariance matrix. Symmetry is checked automatically to distinguish
+the two (\code{n} is the sample size and \code{d} is the dimension).}
 
-\item{lambda.min}{This is the smallest value of lambda you would like the solver to explore. The default value is \code{0.1}. If \code{nlambda} is large enough, the precision matrix selector function \code{\link{fastclime.selector}} will be able to find all precision matrix corresponding to all lambda values ranging from \code{1} to \code{lambda.min}.}
+\item{lambda.min}{Smallest value of lambda to explore. Defaults to
+\code{0.1}. If \code{nlambda} is large enough,
+\code{\link{fastclime.selector}} can recover solutions across all lambda
+values from \code{1} down to \code{lambda.min}.}
 
-\item{nlambda}{It is the number of the path length one would like to achieve. The default length is 50.}
+\item{nlambda}{Maximum path length to compute. Defaults to \code{50}.}
 
-\item{sparsity}{Logical flag indicating whether to compute the per-step off-diagonal sparsity along the path. Defaults to \code{TRUE}. Set to \code{FALSE} to omit \code{sparsity} (returned as \code{NULL}).}
+\item{sparsity}{Logical flag indicating whether to compute per-step
+off-diagonal sparsity along the path. Defaults to \code{TRUE}. Set to
+\code{FALSE} to omit \code{sparsity} (returned as \code{NULL}).}
 
-\item{nthreads}{Positive integer specifying the number of threads for column-level parallelization in the C solver. Defaults to \code{1L} (serial execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads on Unix/macOS builds without OpenMP.}
+\item{nthreads}{Positive integer specifying the number of threads for
+column-level parallelization in the C solver. Defaults to \code{1L} (serial
+execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads
+on Unix/macOS builds without OpenMP.}
 }
 \value{
-An object with S3 class \code{"fastclime"} is returned:
-\item{data}{The \code{n} by \code{d} data matrix or \code{d} by \code{d} sample covariance matrix from the input}
-\item{cov.input}{An indicator of the sample covariance.}
-\item{sigmahat}{The empirical covariance of the data. If cov.input is TRUE, sigmahat = data}
-\item{maxnlambda}{The length of the path. If the program finds \code{lambda.min} in less than \code{nlambda} iterations for all columns, then the actual maximum length for all columns will be returned. Otherwise it equals \code{nlambda}.}
-\item{lambdamtx}{The sequence of regularization parameters for each column, it is a \code{maxnlambda} by \code{d} matrix. It will be filled with 0 when the program finds the required \code{lambda.min} value for that column. This parameter is required for \code{\link{fastclime.selector}}.}
-\item{icovlist}{A \code{maxnlambda} list of \code{d} by \code{d} precision matrices as an alternative graph path (numerical path) corresponding to \code{lambdamtx}. This parameter is also required for \code{\link{fastclime.selector}}.}
-\item{sparsity}{A numeric vector of length \code{maxnlambda} giving the off-diagonal sparsity at each path step when \code{sparsity = TRUE}, or \code{NULL} when \code{sparsity = FALSE}.}
+An object with S3 class \code{"fastclime"}:
+\item{data}{Input \code{n} by \code{d} data matrix or \code{d} by \code{d}
+  sample covariance matrix.}
+\item{cov.input}{Indicator of whether the input was a covariance matrix.}
+\item{sigmahat}{Empirical covariance matrix (equals \code{data} when
+  \code{cov.input} is 1).}
+\item{maxnlambda}{Actual path length across all columns (at most
+  \code{nlambda}).}
+\item{lambdamtx}{A \code{maxnlambda} by \code{d} matrix of regularization
+  parameters per column, zero-padded after a column reaches
+  \code{lambda.min}.}
+\item{icovlist}{A \code{maxnlambda}-element list of \code{d} by \code{d}
+  precision matrices along the path.}
+\item{sparsity}{Numeric vector of length \code{maxnlambda} giving
+  off-diagonal sparsity at each path step when \code{sparsity = TRUE}, or
+  \code{NULL} when \code{sparsity = FALSE}.}
 }
 \description{
-A fast parametric simplex solver for constrained l1 minimization approach to sparse precision matrix estimation.
+A fast parametric simplex solver for constrained l1 minimization approach to
+sparse precision matrix estimation.
 }
 \details{
-This program uses parametric simplex linear programming method to solve CLIME (Constrained l1 Minimization Sparse Precision Matrix Estimation) problem. The solution path of the problem corresponds to the parameter in the parametric simplex method.
-The formulation of CLIME is given as:
-\deqn{\min ||\Omega||_1 \quad \mathrm{subject\ to} \quad ||\hat{\Sigma} \Omega - I||_\infty \le \lambda}
-where \eqn{\hat{\Sigma}} is the empirical covariance matrix and \eqn{\Omega} is the precision matrix.
+This program uses the parametric simplex linear programming method to solve
+the CLIME (Constrained \eqn{\ell_1} Minimization Sparse Precision Matrix
+Estimation) problem:
+\deqn{\min ||\Omega||_1 \quad \mathrm{subject\ to} \quad
+  ||\hat{\Sigma} \Omega - I||_\infty \le \lambda}
+where \eqn{\hat{\Sigma}} is the empirical covariance matrix and \eqn{\Omega}
+is the precision matrix. For fixed-tolerance CLIME variants with additional
+design constraints used in high-dimensional quantile regression inference,
+see \code{\link{fastclime.BK17}} (Bradic and Kolar, 2017) and
+\code{\link{fastclime.ZKL15}} (Zhao, Kolar and Liu, 2015).
 }
 \note{
-The program will stop when either the maximum number of iteration for each column \code{nlambda} is achieved or when the required \code{lambda.min} is achieved for each column. When the dimension is huge, make sure \code{nlambda} is small so that there are enough memory to allocate the solution path. \code{lambdamtx} and \code{icovlist} will be used in \code{\link{fastclime.selector}}.
+The solver stops when either \code{nlambda} iterations or \code{lambda.min}
+is reached for each column. \code{lambdamtx} and \code{icovlist} are used by
+\code{\link{fastclime.selector}}.
 }
 \examples{
 \dontrun{
-#generate data
-L = fastclime.generator(n = 100, d = 20)
-
-#graph path estimation
-out1 = fastclime(L$data,0.1)
-out2 = fastclime.selector(out1$lambdamtx, out1$icovlist,0.2)
-fastclime.plot(out2$adaj)
-
-#graph path estimation using the sample covariance matrix as the input.
-out1 = fastclime(cor(L$data),0.1)
-out2 = fastclime.selector(out1$lambdamtx, out1$icovlist,0.2)
-fastclime.plot(out2$adaj)
+sim_obj <- fastclime.generator(n = 100, d = 20)
+fastclime_obj <- fastclime(sim_obj$data, 0.1)
+selector_obj <- fastclime.selector(
+  fastclime_obj$lambdamtx,
+  fastclime_obj$icovlist,
+  0.2
+)
+fastclime.plot(selector_obj$adaj)
 }
 }
 \references{
-Cai, T., Liu, W., & Luo, X. (2011). A constrained \eqn{\ell_1} minimization approach to sparse precision matrix estimation. \emph{Journal of the American Statistical Association}, 106(494), 594-607. \cr
-Cai, T., and Liu, W. (2011). A Dantzig selector-type estimator for statistical estimation. \emph{Annals of Statistics}, 39(5).
+Cai, T., Liu, W., & Luo, X. (2011). A constrained \eqn{\ell_1} minimization
+approach to sparse precision matrix estimation. \emph{Journal of the American
+Statistical Association}, 106(494), 594-607. \cr
+Cai, T., and Liu, W. (2011). A Dantzig selector-type estimator for
+statistical estimation. \emph{Annals of Statistics}, 39(5). \cr
+Pang, H., Liu, H., & Vanderbei, R. (2014). The fastclime package for linear
+programming and large-scale precision matrix estimation in R. \emph{Journal
+of Machine Learning Research}, 15, 489-493.
 }
 \seealso{
-\code{\link{fastclime.generator}}, \code{\link{fastclime.plot}}, \code{\link{fastclime.selector}} and \code{\link{fastclime-package}}.
+\code{\link{fastclime.BK17}}, \code{\link{fastclime.ZKL15}},
+  \code{\link{fastclime.generator}}, \code{\link{fastclime.plot}},
+  \code{\link{fastclime.selector}} and \code{\link{fastclime-package}}.
 }
 \author{
 Haotian Pang, Han Liu and Robert Vanderbei \cr

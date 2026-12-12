@@ -29,12 +29,15 @@
 #'
 #' @details
 #' This program uses the parametric simplex linear programming method to solve
-#' the CLIME (Constrained l1 Minimization Sparse Precision Matrix Estimation)
-#' problem:
+#' the CLIME (Constrained \eqn{\ell_1} Minimization Sparse Precision Matrix
+#' Estimation) problem:
 #' \deqn{\min ||\Omega||_1 \quad \mathrm{subject\ to} \quad
 #'   ||\hat{\Sigma} \Omega - I||_\infty \le \lambda}
 #' where \eqn{\hat{\Sigma}} is the empirical covariance matrix and \eqn{\Omega}
-#' is the precision matrix.
+#' is the precision matrix. For fixed-tolerance CLIME variants with additional
+#' design constraints used in high-dimensional quantile regression inference,
+#' see \code{\link{fastclime.BK17}} (Bradic and Kolar, 2017) and
+#' \code{\link{fastclime.ZKL15}} (Zhao, Kolar and Liu, 2015).
 #'
 #' @note
 #' The solver stops when either \code{nlambda} iterations or \code{lambda.min}
@@ -67,9 +70,13 @@
 #' approach to sparse precision matrix estimation. \emph{Journal of the American
 #' Statistical Association}, 106(494), 594-607. \cr
 #' Cai, T., and Liu, W. (2011). A Dantzig selector-type estimator for
-#' statistical estimation. \emph{Annals of Statistics}, 39(5).
+#' statistical estimation. \emph{Annals of Statistics}, 39(5). \cr
+#' Pang, H., Liu, H., & Vanderbei, R. (2014). The fastclime package for linear
+#' programming and large-scale precision matrix estimation in R. \emph{Journal
+#' of Machine Learning Research}, 15, 489-493.
 #'
-#' @seealso \code{\link{fastclime.generator}}, \code{\link{fastclime.plot}},
+#' @seealso \code{\link{fastclime.BK17}}, \code{\link{fastclime.ZKL15}},
+#'   \code{\link{fastclime.generator}}, \code{\link{fastclime.plot}},
 #'   \code{\link{fastclime.selector}} and \code{\link{fastclime-package}}.
 #' @examples
 #' \dontrun{

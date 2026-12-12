@@ -2,7 +2,7 @@
 % Please edit documentation in R/fastclime.BK17.R
 \name{fastclime.BK17}
 \alias{fastclime.BK17}
-\title{fastclime.BK17}
+\title{CLIME precision matrix estimator with design bound (Bradic and Kolar, 2017)}
 \usage{
 fastclime.BK17(
   X,
@@ -15,23 +15,133 @@ fastclime.BK17(
 )
 }
 \arguments{
-\item{X}{T by N data matrix}
+\item{X}{Numeric \eqn{T \times N} design matrix (\eqn{T} observations by
+\eqn{N} variables) with finite entries.}
 
-\item{Sigma}{Sample covariance matrix. If NULL, it will be calculated from X.}
+\item{Sigma}{Optional numeric \eqn{N \times N} symmetric second-moment or
+covariance matrix. When \code{NULL} (default), computed as the uncentered
+second-moment matrix \eqn{\hat{\Sigma} = T^{-1} X^\top X}.}
 
-\item{lambda_1}{Regularization parameter for the precision matrix constraint.}
+\item{lambda_1}{Nonnegative numeric scalar or length-\eqn{N} vector giving
+the column-wise tolerance \eqn{\lambda_{1,j}} on the covariance-inversion
+constraint \eqn{\|\hat{\Sigma} \beta_j - e_j\|_\infty \le \lambda_{1,j}}.
+Defaults to \code{0.1}. A scalar value is recycled across all \eqn{N}
+columns. When \code{NULL}, computed per column from the theoretical
+sub-Gaussian formula in Details, which can be conservative in finite
+samples.}
 
-\item{lambda_2}{Regularization parameter for the data constraint.}
+\item{lambda_2}{Nonnegative numeric scalar or length-\eqn{N} vector giving
+the column-wise tolerance \eqn{\lambda_{2,j}} on the uniform design
+constraint \eqn{\|X \beta_j\|_\infty \le \lambda_{2,j}}. A scalar value
+is recycled across all \eqn{N} columns. When \code{NULL} (default),
+computed per column as \eqn{a_{2,j} \sqrt{\log(\max(N, T))}} (see
+Details).}
 
-\item{solver}{LP solver to use. Defaults to "fastlp".}
+\item{solver}{Character scalar naming the linear programming solver.
+Defaults to \code{"fastlp"}. Currently reserved for future solver
+backends and ignored internally because all columns are solved with
+\code{\link{fastlp}}.}
 
-\item{parallel}{Whether to use parallel processing. Defaults to FALSE.}
+\item{parallel}{Logical scalar. When \code{TRUE} and the \pkg{parallel}
+package is available, solves the \eqn{N} column linear programs in
+parallel using \code{parallel::mclapply()}. Defaults to \code{FALSE}.}
 
-\item{...}{Additional arguments}
+\item{...}{Additional arguments (currently unused).}
 }
 \value{
-List containing Omega, lambda values, and results.
+A list with three components:
+\describe{
+  \item{Omega}{Numeric \eqn{N \times N} unsymmetrized precision matrix
+    estimate whose \eqn{j}-th column is \eqn{\hat{\beta}_j} (or \code{NA}
+    when column \eqn{j} fails to solve).}
+  \item{lambda}{A \code{data.frame} with \eqn{N} rows and numeric columns
+    \code{lambda_1} and \code{lambda_2} recording the per-column tolerances
+    used.}
+  \item{results}{A length-\eqn{N} list of per-column solver outcomes. Each
+    element is a list containing \code{beta_i} (length-\eqn{N} numeric
+    solution vector), \code{status} (\code{"success"} or \code{"error"}),
+    and \code{message} (character error message, present only when
+    \code{status == "error"}).}
+}
 }
 \description{
-Implementation of the fastclime.BK17 variant using the fastlp solver.
+Estimates a sparse precision matrix by solving the constrained \eqn{\ell_1}
+minimization problem of Bradic and Kolar (2017, Eq. 2.4). The problem
+extends vanilla CLIME (\code{\link{fastclime}}) with an observation-level
+design bound \eqn{\|X \beta_j\|_\infty \le \lambda_{2,j}} that controls
+empirical-process remainders in uniform inference for high-dimensional
+quantile regression.
+}
+\details{
+For each column \eqn{j = 1, \dots, N}, \code{fastclime.BK17} solves the
+fixed-tolerance linear program
+\deqn{
+  \hat{\beta}_j = \arg\min_{\beta \in \mathbb{R}^N} \|\beta\|_1
+  \quad \mathrm{subject\ to} \quad
+  \|\hat{\Sigma} \beta - e_j\|_\infty \le \lambda_{1,j}, \quad
+  \|X \beta\|_\infty \le \lambda_{2,j},
+}
+where \eqn{X \in \mathbb{R}^{T \times N}} has rows \eqn{x_t^\top},
+\eqn{\hat{\Sigma} \in \mathbb{R}^{N \times N}} is \code{Sigma}, and
+\eqn{e_j \in \mathbb{R}^N} is the \eqn{j}-th standard basis vector. The
+second constraint bounds \eqn{\max_{1 \le t \le T} |x_t^\top \beta_j|}
+uniformly across observations, which Bradic and Kolar (2017) use to control
+remainder terms in the uniform Bahadur representation of debiased quantile
+regression estimators.
+
+Each column problem is reformulated in standard inequality form by
+splitting \eqn{\beta = \beta^+ - \beta^-} with \eqn{\beta^+, \beta^- \ge 0}
+(\eqn{2N} variables and \eqn{2N + 2T} inequality constraints) and solved
+independently via \code{\link{fastlp}}. Unlike \code{\link{fastclime}},
+this function solves at a single fixed tolerance pair
+\eqn{(\lambda_{1,j}, \lambda_{2,j})} per column and computes
+\eqn{\hat{\Sigma} = T^{-1} X^\top X} without mean-centering \code{X} when
+\code{Sigma = NULL}.
+
+When \code{lambda_1} or \code{lambda_2} is \code{NULL}, column-specific
+penalties are computed from the column standard deviations
+\eqn{\hat{\sigma}_{x,j}} of \code{X} and the floored smallest eigenvalue
+\eqn{\hat{\rho}_{\min} = \max(\lambda_{\min}(\hat{\Sigma}), 0.01)} with
+\eqn{R = 1 / \hat{\rho}_{\min}}:
+\deqn{
+  a_{1,j} = 2 \max(16, 36 \hat{\sigma}_{x,j}^4)
+    \bigl(5 + 4 e^2 \max(4, 6 \hat{\sigma}_{x,j}^2)\bigr)^2, \qquad
+  a_{2,j} = \frac{\sqrt{3} \, \hat{\sigma}_{x,j}}{\hat{\rho}_{\min}},
+}
+yielding \eqn{\lambda_{1,j} = a_{1,j} R \sqrt{\log(N) / T}} and
+\eqn{\lambda_{2,j} = a_{2,j} \sqrt{\log(\max(N, T))}}. These constants
+follow the sub-Gaussian feasibility bounds in Zhao, Kolar and Liu (2015,
+Proposition 3.7 and Theorem 3.13) and match the asymptotic rates in Bradic
+and Kolar (2017, Theorem 3.1).
+
+The returned \code{Omega} matrix stores the raw unsymmetrized column
+solutions \eqn{[\hat{\beta}_1, \dots, \hat{\beta}_N]}. To obtain the
+symmetric estimator in Bradic and Kolar (2017, Section 2), apply
+min-magnitude symmetrization to \code{Omega}. If a column linear program is
+infeasible or raises a solver error, that column is filled with \code{NA}
+and the failure message is recorded in \code{results[[j]]}.
+}
+\examples{
+set.seed(123)
+sim <- fastclime.generator(n = 60, d = 6, graph = "band", verbose = FALSE)
+BK17_obj <- suppressMessages(
+  fastclime.BK17(sim$data, lambda_1 = 0.2, lambda_2 = 2.5)
+)
+dim(BK17_obj$Omega)
+max(abs(sim$data \%*\% BK17_obj$Omega))
+}
+\references{
+Bradic, J., & Kolar, M. (2017). Uniform inference for high-dimensional
+quantile regression: Linear functionals and regression rank scores.
+\emph{arXiv preprint arXiv:1702.06209}. \doi{10.48550/arXiv.1702.06209} \cr
+Cai, T., Liu, W., & Luo, X. (2011). A constrained \eqn{\ell_1} minimization
+approach to sparse precision matrix estimation. \emph{Journal of the
+American Statistical Association}, 106(494), 594-607. \cr
+Zhao, T., Kolar, M., & Liu, H. (2015). A general framework for robust
+testing and confidence regions in high-dimensional quantile regression.
+\emph{arXiv preprint arXiv:1412.8724}. \doi{10.48550/arXiv.1412.8724}
+}
+\seealso{
+\code{\link{fastclime}}, \code{\link{fastclime.ZKL15}},
+  \code{\link{fastlp}}
 }
