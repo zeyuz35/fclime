@@ -1,0 +1,492 @@
+---
+title: "CLIME Variants with Design Constraints"
+author: "Ze Yu Zhong"
+date: today
+date-format: "MMMM YYYY"
+engine: knitr
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    code-fold: true
+    code-summary: "Show code"
+    html-math-method: mathjax
+vignette: >
+  %\VignetteIndexEntry{CLIME Variants with Design Constraints}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+suppressPackageStartupMessages(library(fastclime))
+
+symmetrize_min <- function(Omega_raw) {
+  t_Omega <- t(Omega_raw)
+  abs_raw <- abs(Omega_raw)
+  abs_t <- abs(t_Omega)
+  swap_idx <- abs_raw > abs_t | (abs_raw == abs_t & lower.tri(Omega_raw))
+  Omega_raw[swap_idx] <- t_Omega[swap_idx]
+  return(Omega_raw)
+}
+```
+
+## Overview
+
+High-dimensional inference in quantile regression and composite quantile
+regression relies on an estimate of the inverse design covariance matrix
+$\Omega = \Sigma^{-1}$ to debias regularized regression estimators and form
+confidence bands or simultaneous tests. In a Gaussian graphical model, vanilla
+CLIME (Cai, Liu and Luo, 2011) only controls the matrix-inversion residual
+$\lVert \hat{\Sigma}\Omega - I \rVert_\infty$. Non-smooth quantile loss
+functions introduce empirical-process remainder terms in the Bahadur
+representation that depend on the transformed covariates $x_t^\top \hat{\beta}_j$
+and their sample average. Controlling those remainders requires additional
+linear constraints on each column $\hat{\beta}_j$ of the precision matrix
+estimate.
+
+`fastclime` provides two constrained CLIME extensions alongside the vanilla
+parametric simplex solver. `fastclime.BK17()` implements the design-bounded
+estimator of Bradic and Kolar (2017, Eq. 2.4) for uniform inference across a
+quantile regression process. `fastclime.ZKL15()` implements the design- and
+mean-bounded estimator of Zhao, Kolar and Liu (2015, Section 3.5, Eq. 3.17) for
+high-dimensional simultaneous testing via multiplier bootstrap.
+
+| Function | Extra Constraints | LP Size (per column) | Default $\hat{\Sigma}$ | Output Form | Reference |
+|---|---|---|---|---|---|
+| `fastclime()` | None | Parametric path | Centered $(1 - 1/T)\mathrm{Cov}(X)$ | Full $\lambda$ path (`fastclime.selector()` symmetrizes) | Cai, Liu and Luo (2011) |
+| `fastclime.BK17()` | $\lVert X\beta_j \rVert_\infty \le \lambda_{2,j}$ | $2N$ vars, $2N + 2T$ rows | Uncentered $T^{-1} X^\top X$ | Fixed-tolerance unsymmetrized $\hat{\Omega}$ | Bradic and Kolar (2017) |
+| `fastclime.ZKL15()` | $\lVert X\beta_j \rVert_\infty \le \lambda_{2,j}$ and $\lvert T^{-1/2}\mathbf{1}^\top X\beta_j \rvert \le \lambda_{3,j}$ | $2N$ vars, $2N + 2T + 2$ rows | Uncentered $T^{-1} X^\top X$ | Fixed-tolerance unsymmetrized $\hat{\Omega}$ ($M' = \hat{\Omega}^\top$) | Zhao, Kolar and Liu (2015) |
+
+## Nested Optimization Formulations
+
+Let $X \in \mathbb{R}^{T \times N}$ denote a design matrix of $T$ observations
+and $N$ variables with rows $x_t^\top$, let $\hat{\Sigma} \in \mathbb{R}^{N
+\times N}$ be the empirical second-moment or covariance matrix, and let
+$e_j \in \mathbb{R}^N$ be the $j$-th standard basis vector. All three functions
+minimize the column $\ell_1$ norm $\lVert \beta \rVert_1$ independently for
+each column $j = 1, \dots, N$ over nested feasible sets.
+
+1. **Vanilla CLIME** (`fastclime()`):
+   $$
+   \hat{\beta}_j = \arg\min_{\beta \in \mathbb{R}^N} \lVert \beta \rVert_1
+   \quad \text{subject to} \quad
+   \lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_1.
+   $$
+2. **BK17** (`fastclime.BK17()`, Bradic and Kolar, 2017, Eq. 2.4): adds a
+   uniform observation-level design constraint,
+   $$
+   \lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_{1,j}, \qquad
+   \lVert X\beta \rVert_\infty \le \lambda_{2,j}.
+   $$
+   Bounding $\max_{1 \le t \le T} \lvert x_t^\top \beta_j \rvert$ controls the
+   weighted empirical-process remainders in the uniform Bahadur representation
+   across quantile levels $\tau$.
+3. **ZKL15** (`fastclime.ZKL15()`, Zhao, Kolar and Liu, 2015, Eq. 3.17): adds
+   both the observation-level design bound and a normalized sample-mean bound,
+   $$
+   \lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_{1,j}, \qquad
+   \lVert X\beta \rVert_\infty \le \lambda_{2,j}, \qquad
+   \left\lvert \frac{1}{\sqrt{T}} \sum_{t=1}^T x_t^\top \beta \right\rvert
+   \le \lambda_{3,j}.
+   $$
+   Under zero-mean designs ($\mathbb{E}[x_t] = 0$), the third constraint forces
+   the sample average $T^{-1}\sum_{t=1}^T x_t^\top \hat{\beta}_j$ to vanish at
+   rate $\lambda_{3,j} / \sqrt{T}$, which supports Gaussian approximation and
+   multiplier-bootstrap testing over growing coordinate sets.
+
+The solver mechanics differ between the vanilla path solver and the two
+constrained variants. `fastclime()` traces the entire regularization path in C
+using the parametric simplex method (Pang, Liu and Vanderbei, 2014). Both
+`fastclime.BK17()` and `fastclime.ZKL15()` fix the tolerance parameters per
+column, split $\beta = \beta^+ - \beta^-$ with $\beta^+, \beta^- \ge 0$, and
+call `fastlp()` once per column on the resulting linear program of $2N$
+variables and $2N + 2T$ (or $2N + 2T + 2$) inequality constraints.
+
+## Data-Driven Penalty Defaults
+
+When `lambda_1`, `lambda_2`, or `lambda_3` is `NULL`, both variant functions
+compute column-specific tolerances from the column standard deviations
+$\hat{\sigma}_{x,j}$ of $X$ and the floored minimum eigenvalue
+$\hat{\rho}_{\min} = \max(\lambda_{\min}(\hat{\Sigma}), 0.01)$ with
+$R = 1 / \hat{\rho}_{\min}$:
+
+$$
+a_{1,j} = 2 \max(16, 36\hat{\sigma}_{x,j}^4)
+  \bigl(5 + 4 e^2 \max(4, 6\hat{\sigma}_{x,j}^2)\bigr)^2, \qquad
+a_{2,j} = \frac{\sqrt{3}\,\hat{\sigma}_{x,j}}{\hat{\rho}_{\min}}, \qquad
+a_{3,j} = \frac{\sqrt{2}\,\hat{\sigma}_{x,j}}{\hat{\rho}_{\min}},
+$$
+
+giving $\lambda_{1,j} = a_{1,j} R \sqrt{\log(N) / T}$,
+$\lambda_{2,j} = a_{2,j} \sqrt{\log(\max(N, T))}$, and
+$\lambda_{3,j} = a_{3,j} \sqrt{\log(\max(N, T))}$ (Zhao, Kolar and Liu, 2015,
+Proposition 3.7 and Theorem 3.13; matching the asymptotic rates in Bradic and
+Kolar, 2017, Theorem 3.1).
+
+The theoretical constant $a_{1,j}$ guarantees high-probability feasibility
+asymptotically, yet evaluates to the order of $10^5$ to $10^6$ for
+unit-variance predictors. Setting `lambda_1 = NULL` therefore permits the zero
+matrix as a feasible solution in moderate samples, which is why both functions
+default to `lambda_1 = 0.1` while defaulting `lambda_2` and `lambda_3` to
+`NULL`.
+
+## Comparing All Three Estimators
+
+We simulate $T = 80$ observations from a $N = 10$ dimensional Gaussian with a
+banded precision matrix ($g = 2$) and add a small deterministic mean shift
+across columns so the sample mean constraint can bind at moderate tolerances.
+Passing the same uncentered matrix $\hat{\Sigma} = T^{-1} X^\top X$ to all
+three solvers isolates the effect of the extra constraints from covariance
+centering.
+
+```{r compare-estimators}
+set.seed(27935248L)
+sim_obj <- fastclime.generator(
+  n = 80,
+  d = 10,
+  graph = "band",
+  g = 2,
+  verbose = FALSE
+)
+mean_shift <- seq(-0.15, 0.15, length.out = ncol(sim_obj$data))
+X_design <- sweep(sim_obj$data, 2L, mean_shift, "+")
+Sigma_emp <- crossprod(X_design) / nrow(X_design)
+Omega_true <- sim_obj$omega
+ident_mat <- diag(ncol(X_design))
+
+lambda_1_val <- 0.2
+CLIME_obj <- suppressMessages(
+  fastclime(Sigma_emp, lambda.min = 0.05, nlambda = 100)
+)
+selector_obj <- fastclime.selector(
+  CLIME_obj$lambdamtx,
+  CLIME_obj$icovlist,
+  lambda = lambda_1_val,
+  adaj = FALSE
+)
+
+BK17_default <- suppressMessages(
+  fastclime.BK17(X_design, Sigma = Sigma_emp, lambda_1 = lambda_1_val)
+)
+ZKL15_default <- suppressMessages(
+  fastclime.ZKL15(X_design, Sigma = Sigma_emp, lambda_1 = lambda_1_val)
+)
+BK17_active <- suppressMessages(
+  fastclime.BK17(
+    X_design,
+    Sigma = Sigma_emp,
+    lambda_1 = lambda_1_val,
+    lambda_2 = 2.5
+  )
+)
+ZKL15_active <- suppressMessages(
+  fastclime.ZKL15(
+    X_design,
+    Sigma = Sigma_emp,
+    lambda_1 = lambda_1_val,
+    lambda_2 = 2.5,
+    lambda_3 = 1.2
+  )
+)
+BK17_null_l1 <- suppressMessages(
+  fastclime.BK17(X_design, Sigma = Sigma_emp, lambda_1 = NULL)
+)
+
+estimates <- list(
+  "Vanilla CLIME (fastclime.selector)" = selector_obj$icov,
+  "BK17 (default lambda_2)" = BK17_default$Omega,
+  "ZKL15 (default lambda_2, lambda_3)" = ZKL15_default$Omega,
+  "BK17 (lambda_2 = 2.5)" = BK17_active$Omega,
+  "ZKL15 (lambda_2 = 2.5, lambda_3 = 1.2)" = ZKL15_active$Omega
+)
+
+summary_rows <- lapply(names(estimates), function(est_name) {
+  Omega_est <- estimates[[est_name]]
+  Omega_sym <- symmetrize_min(Omega_est)
+  prod_X <- X_design %*% Omega_est
+  return(data.frame(
+    estimator = est_name,
+    l1_norm = sum(abs(Omega_est)),
+    cov_err = max(abs(Sigma_emp %*% Omega_est - ident_mat)),
+    max_design = max(abs(prod_X)),
+    max_mean = max(abs(colSums(prod_X)) / sqrt(nrow(X_design))),
+    frob_sym = sqrt(sum((Omega_sym - Omega_true)^2)) /
+      sqrt(sum(Omega_true^2)),
+    stringsAsFactors = FALSE
+  ))
+})
+summary_tbl <- do.call(rbind, summary_rows)
+
+knitr::kable(
+  summary_tbl,
+  col.names = c(
+    "Estimator",
+    "$\\lVert \\hat{\\Omega} \\rVert_1$",
+    "$\\max \\lvert \\hat{\\Sigma}\\hat{\\Omega} - I \\rvert$",
+    "$\\max \\lvert X\\hat{\\Omega} \\rvert$",
+    "$\\max \\lvert T^{-1/2}\\mathbf{1}^\\top X\\hat{\\Omega} \\rvert$",
+    "Sym. rel. Frobenius error"
+  ),
+  digits = c(0L, 2L, 3L, 3L, 3L, 3L),
+  row.names = FALSE
+)
+```
+
+With default design tolerances (`lambda_2 = NULL` in
+[`r round(min(BK17_default$lambda$lambda_2), 1)`,
+`r round(max(BK17_default$lambda$lambda_2), 1)`] and `lambda_3 = NULL` in
+[`r round(min(ZKL15_default$lambda$lambda_3), 1)`,
+`r round(max(ZKL15_default$lambda$lambda_3), 1)`]), the extra bounds are slack
+on this well-conditioned sample, so `fastclime.BK17()` and `fastclime.ZKL15()`
+return the same matrix ($\lVert \hat{\Omega} \rVert_1 =
+`r round(summary_tbl$l1_norm[2L], 2)`$). Vanilla `fastclime.selector()` differs
+slightly because it selects from discrete breakpoints on the parametric path
+and applies min-magnitude symmetrization, which can lift
+$\max \lvert (\hat{\Sigma}\hat{\Omega} - I)_{jk} \rvert$ above $\lambda_1$.
+
+Tightening `lambda_2 = 2.5` activates the design bound in `fastclime.BK17()`,
+reducing $\max \lvert X\hat{\Omega} \rvert$ from
+`r round(summary_tbl$max_design[2L], 3)` to
+`r round(summary_tbl$max_design[4L], 3)` while increasing
+$\lVert \hat{\Omega} \rVert_1$ to `r round(summary_tbl$l1_norm[4L], 2)`. Adding
+`lambda_3 = 1.2` in `fastclime.ZKL15()` binds both extra constraints
+simultaneously ($\max \lvert X\hat{\Omega} \rvert =
+`r round(summary_tbl$max_design[5L], 3)`$ and
+$\max \lvert T^{-1/2}\mathbf{1}^\top X\hat{\Omega} \rvert =
+`r round(summary_tbl$max_mean[5L], 3)`$), raising $\lVert \hat{\Omega} \rVert_1$
+to `r round(summary_tbl$l1_norm[5L], 2)`. By contrast, calling
+`fastclime.BK17(..., lambda_1 = NULL)` produces tolerances between
+`r formatC(min(BK17_null_l1$lambda$lambda_1), format = "e", digits = 2)` and
+`r formatC(max(BK17_null_l1$lambda$lambda_1), format = "e", digits = 2)`,
+yielding an all-zero matrix (`max(abs(BK17_null_l1$Omega)) ==
+`r max(abs(BK17_null_l1$Omega))``).
+
+## Sensitivity to Design and Mean Tolerances
+
+Tightening $\lambda_2$ or $\lambda_3$ shrinks the feasible set of each column
+linear program. Once a tolerance falls below the minimum achievable bound for a
+column under $\lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_1$,
+`fastlp()` reports infeasibility, that column of `Omega` becomes `NA`, and
+`results[[j]]` records `status = "error"` along with the solver message.
+
+The left panel below sweeps `lambda_2` in `fastclime.BK17()` at fixed
+`lambda_1 = 0.2`. The right panel sweeps `lambda_3` in `fastclime.ZKL15()` at
+fixed `lambda_1 = 0.2` and `lambda_2 = 3.2`.
+
+```{r sensitivity-sweep, fig.width = 8, fig.height = 4}
+lambda_2_grid <- c(3.2, 2.8, 2.5, 2.2, 2.0, 1.9, 1.8, 1.6)
+sweep_BK17 <- do.call(
+  rbind,
+  lapply(lambda_2_grid, function(lam2) {
+    BK17_step <- suppressMessages(
+      fastclime.BK17(
+        X_design,
+        Sigma = Sigma_emp,
+        lambda_1 = lambda_1_val,
+        lambda_2 = lam2
+      )
+    )
+    ok_cols <- vapply(
+      BK17_step$results,
+      function(col_out) col_out$status == "success",
+      logical(1L)
+    )
+    return(data.frame(
+      lambda_2 = lam2,
+      n_feasible = sum(ok_cols),
+      max_design = if (any(ok_cols)) {
+        max(abs(X_design %*% BK17_step$Omega[, ok_cols, drop = FALSE]))
+      } else {
+        NA_real_
+      },
+      l1_norm = if (all(ok_cols)) sum(abs(BK17_step$Omega)) else NA_real_
+    ))
+  })
+)
+
+lambda_3_grid <- c(2.4, 2.0, 1.8, 1.5, 1.2, 1.0, 0.8, 0.6, 0.4, 0.2)
+sweep_ZKL15 <- do.call(
+  rbind,
+  lapply(lambda_3_grid, function(lam3) {
+    ZKL15_step <- suppressMessages(
+      fastclime.ZKL15(
+        X_design,
+        Sigma = Sigma_emp,
+        lambda_1 = lambda_1_val,
+        lambda_2 = 3.2,
+        lambda_3 = lam3
+      )
+    )
+    ok_cols <- vapply(
+      ZKL15_step$results,
+      function(col_out) col_out$status == "success",
+      logical(1L)
+    )
+    return(data.frame(
+      lambda_3 = lam3,
+      n_feasible = sum(ok_cols),
+      max_mean = if (any(ok_cols)) {
+        max(abs(
+          colSums(X_design %*% ZKL15_step$Omega[, ok_cols, drop = FALSE])
+        ) / sqrt(nrow(X_design)))
+      } else {
+        NA_real_
+      },
+      l1_norm = if (all(ok_cols)) sum(abs(ZKL15_step$Omega)) else NA_real_
+    ))
+  })
+)
+
+withr::with_par(
+  list(mfrow = c(1, 2), mar = c(4.5, 4.5, 2.5, 4.2)),
+  {
+    y_top_BK17 <- max(sweep_BK17$max_design, na.rm = TRUE) * 1.1
+    scale_BK17 <- y_top_BK17 / ncol(X_design)
+    plot(
+      sweep_BK17$lambda_2,
+      sweep_BK17$max_design,
+      type = "b",
+      pch = 19,
+      col = "steelblue",
+      lwd = 2,
+      ylim = c(0, y_top_BK17),
+      xlab = expression(lambda[2] ~ "(BK17 design bound)"),
+      ylab = expression("Achieved max" ~ group("|", X * hat(Omega), "|")),
+      main = "BK17 sweep over design bound"
+    )
+    abline(0, 1, lty = 2, col = "gray50")
+    lines(
+      sweep_BK17$lambda_2,
+      sweep_BK17$n_feasible * scale_BK17,
+      type = "b",
+      pch = 17,
+      lty = 3,
+      col = "firebrick",
+      lwd = 1.5
+    )
+    axis(
+      4,
+      at = seq(0, ncol(X_design), by = 2L) * scale_BK17,
+      labels = seq(0, ncol(X_design), by = 2L),
+      col.axis = "firebrick"
+    )
+    mtext("Feasible columns", side = 4, line = 2.6, col = "firebrick")
+    legend(
+      "bottomright",
+      legend = c("Achieved bound", "Feasible columns"),
+      col = c("steelblue", "firebrick"),
+      pch = c(19, 17),
+      lty = c(1, 3),
+      bty = "n",
+      cex = 0.8
+    )
+
+    y_top_ZKL15 <- max(sweep_ZKL15$max_mean, na.rm = TRUE) * 1.1
+    scale_ZKL15 <- y_top_ZKL15 / ncol(X_design)
+    plot(
+      sweep_ZKL15$lambda_3,
+      sweep_ZKL15$max_mean,
+      type = "b",
+      pch = 19,
+      col = "steelblue",
+      lwd = 2,
+      ylim = c(0, y_top_ZKL15),
+      xlab = expression(lambda[3] ~ "(ZKL15 mean bound)"),
+      ylab = expression(
+        "Achieved max" ~ group("|", "1"^T * X * hat(Omega), "|") / sqrt(T)
+      ),
+      main = expression(bold("ZKL15 sweep (" * lambda[2] == 3.2 * ")"))
+    )
+    abline(0, 1, lty = 2, col = "gray50")
+    lines(
+      sweep_ZKL15$lambda_3,
+      sweep_ZKL15$n_feasible * scale_ZKL15,
+      type = "b",
+      pch = 17,
+      lty = 3,
+      col = "firebrick",
+      lwd = 1.5
+    )
+    axis(
+      4,
+      at = seq(0, ncol(X_design), by = 2L) * scale_ZKL15,
+      labels = seq(0, ncol(X_design), by = 2L),
+      col.axis = "firebrick"
+    )
+    mtext("Feasible columns", side = 4, line = 2.6, col = "firebrick")
+    legend(
+      "bottomright",
+      legend = c("Achieved bound", "Feasible columns"),
+      col = c("steelblue", "firebrick"),
+      pch = c(19, 17),
+      lty = c(1, 3),
+      bty = "n",
+      cex = 0.8
+    )
+  }
+)
+```
+
+When a tight tolerance renders some columns infeasible, inspect `results` to
+locate the failing columns before relaxing `lambda_2` or `lambda_3`:
+
+```{r check-infeasibility}
+#| code-fold: false
+ZKL15_infeasible <- suppressMessages(
+  fastclime.ZKL15(
+    X_design,
+    Sigma = Sigma_emp,
+    lambda_1 = lambda_1_val,
+    lambda_2 = 2.5,
+    lambda_3 = 1.0
+  )
+)
+col_status <- vapply(
+  ZKL15_infeasible$results,
+  function(col_out) col_out$status,
+  character(1L)
+)
+which(col_status != "success")
+ZKL15_infeasible$results[[which(col_status != "success")[1L]]]$message
+```
+
+## Practical Guidance
+
+- **Selecting an estimator:** use `fastclime()` when you need an entire
+  regularization path for graphical modeling or precision estimation. Use
+  `fastclime.BK17()` for uniform quantile process inference, including designs
+  with an intercept column. Use `fastclime.ZKL15()` for simultaneous
+  multiplier-bootstrap inference on zero-mean designs.
+- **Covariance centering:** `fastclime(X)` mean-centers `X` via
+  `cov(X) * (1 - 1 / nrow(X))`, whereas `fastclime.BK17(X)` and
+  `fastclime.ZKL15(X)` compute the uncentered second-moment matrix
+  $T^{-1} X^\top X$ when `Sigma = NULL`. Pass `Sigma` explicitly whenever you
+  need a specific centering convention.
+- **Symmetrization and orientation:** `fastclime.BK17()` and
+  `fastclime.ZKL15()` return unsymmetrized column-wise solutions. Apply
+  min-magnitude symmetrization to obtain the symmetric estimator in Bradic and
+  Kolar (2017, Section 2), or transpose (`t(ZKL15_obj$Omega)`) to match the
+  row-stacked $M'$ matrix in Zhao, Kolar and Liu (2015, Eq. 3.17).
+- **Scaling and parallelism:** `fastclime()` parallelizes across columns in C
+  through `nthreads`. `fastclime.BK17()` and `fastclime.ZKL15()` solve $N$
+  larger linear programs (each adding $2T$ or $2T + 2$ rows) via `fastlp()` and
+  support fork-based parallelism on Unix and macOS through `parallel = TRUE`.
+  Because each variant adds $2T$ design rows per column, per-solve cost grows
+  with $T$ as well as $N$ (for multi-solver vanilla CLIME timings, see
+  `vignette("benchmarks", package = "fastclime")`).
+
+## References
+
+- Bradic, J. and Kolar, M. (2017). Uniform inference for high-dimensional
+  quantile regression: Linear functionals and regression rank scores.
+  *arXiv preprint arXiv:1702.06209*.
+- Cai, T., Liu, W. and Luo, X. (2011). A constrained $\ell_1$ minimization
+  approach to sparse precision matrix estimation. *Journal of the American
+  Statistical Association*, 106(494), 594–607.
+- Pang, H., Liu, H. and Vanderbei, R. (2014). The fastclime package for linear
+  programming and large-scale precision matrix estimation in R. *Journal of
+  Machine Learning Research*, 15, 489–493.
+- Zhao, T., Kolar, M. and Liu, H. (2015). A general framework for robust
+  testing and confidence regions in high-dimensional quantile regression.
+  *arXiv preprint arXiv:1412.8724*.
