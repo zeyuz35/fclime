@@ -8,6 +8,7 @@ Date: 2016-04-22
 Author: Haotian Pang, Di Qi, Han Liu and Robert Vanderbei
 Maintainer: ORPHANED
 Depends: R (>= 2.15.0), igraph, MASS, Matrix
+Imports: checkmate
 Suggests: testthat (>= 3.0.0), withr, CVXR, rsample, knitr, quarto
 VignetteBuilder: quarto
 Config/testthat/edition: 3

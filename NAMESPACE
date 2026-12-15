@@ -1,5 +1,14 @@
 useDynLib("fastclime")
 import("Matrix","igraph","MASS")
+importFrom("checkmate",
+           "assert_class",
+           "assert_flag",
+           "assert_int",
+           "assert_matrix",
+           "assert_number",
+           "assert_numeric",
+           "test_int",
+           "test_numeric")
 importFrom("grDevices", "dev.off", "gray.colors", "postscript")
 importFrom("graphics", "par", "plot", "grid")
 importFrom("stats", "cor", "cov", "rbinom", "rnorm", "runif", "sd")

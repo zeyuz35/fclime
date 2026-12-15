@@ -19,15 +19,15 @@
 #' @keywords internal
 prepare_CLIME_input <- function(x) {
   input_mat <- if (is.data.frame(x)) data.matrix(x) else x
-  if (!is.matrix(input_mat) || !is.numeric(input_mat)) {
-    stop("x must be a numeric matrix or data frame")
-  }
-  if (any(!is.finite(input_mat))) {
-    stop("x must not contain NA, NaN, or Inf values")
-  }
-  if (nrow(input_mat) < 2L || ncol(input_mat) < 1L) {
-    stop("x must have at least 2 rows and 1 column")
-  }
+  assert_matrix(
+    input_mat,
+    mode = "numeric",
+    min.rows = 2L,
+    min.cols = 1L,
+    any.missing = FALSE,
+    .var.name = "x"
+  )
+  assert_numeric(input_mat, finite = TRUE, .var.name = "x")
 
   cov.input <- 1
   sigma_input <- input_mat
@@ -45,6 +45,94 @@ prepare_CLIME_input <- function(x) {
   ))
 }
 
+#' Compute the closed-form off-diagonal CLIME activation threshold
+#'
+#' Computes \eqn{\lambda_{\max} = \max_j \rho_j / (1 + \rho_j)} where
+#' \eqn{\rho_j = \max_{i \ne j} |\hat{\Sigma}_{ij}| / \hat{\Sigma}_{jj}} when
+#' \eqn{\max_j \rho_j \le 1} (e.g., correlation or diagonally maximal
+#' covariance matrices). Returns `1.0` when \eqn{\max_j \rho_j > 1} (an
+#' off-diagonal entry activates immediately below `1.0`) or when the matrix is
+#' diagonal or 1x1. For any \eqn{\lambda \ge \lambda_{\max}}, the CLIME
+#' solution has zero off-diagonal entries.
+#'
+#' @param sigma_mat Symmetric `d x d` covariance matrix.
+#'
+#' @return Scalar numeric in `(0, 1]`.
+#' @keywords internal
+compute_CLIME_lambda_max <- function(sigma_mat) {
+  n_dim <- ncol(sigma_mat)
+  if (n_dim <= 1L) {
+    return(1.0)
+  }
+  diag_vals <- diag(sigma_mat)
+  pos_diag <- diag_vals > 0
+  if (!any(pos_diag)) {
+    return(1.0)
+  }
+  offdiag <- abs(sigma_mat)
+  diag(offdiag) <- 0
+  col_max <- apply(offdiag[, pos_diag, drop = FALSE], 2L, max)
+  rho_max <- max(col_max / diag_vals[pos_diag])
+  if (!is.finite(rho_max) || rho_max <= 0 || rho_max > 1) {
+    return(1.0)
+  }
+  return(rho_max / (1 + rho_max))
+}
+
+#' Build an automatic log-spaced regularization grid for CLIME
+#'
+#' Computes a decreasing grid of length `nlambda` from `lambda_max` down to
+#' `lambda_min` (or a data-aware floor when `lambda_min` is `NULL`).
+#'
+#' @param sigma_mat Symmetric `d x d` covariance matrix.
+#' @param cov_input Indicator (`1` for covariance input, `0` for data input).
+#' @param n_obs Number of rows in the original input matrix.
+#' @param lambda_min `NULL` or nonnegative scalar floor.
+#' @param nlambda Positive integer grid length.
+#'
+#' @return Decreasing nonnegative numeric vector of length `nlambda`.
+#' @keywords internal
+build_CLIME_auto_grid <- function(
+  sigma_mat,
+  cov_input,
+  n_obs,
+  lambda_min,
+  nlambda
+) {
+  n_dim <- ncol(sigma_mat)
+  lam_max <- compute_CLIME_lambda_max(sigma_mat)
+
+  if (is.null(lambda_min)) {
+    if (cov_input == 0) {
+      min_ratio <- if (n_obs < n_dim) 0.2 else 0.05
+      rate_floor <- if (n_dim > 1L) 0.25 * sqrt(log(n_dim) / n_obs) else 0.05
+      lam_min <- min(lam_max * 0.5, max(lam_max * min_ratio, rate_floor))
+      lam_min <- max(lam_min, 1e-4)
+    } else {
+      lam_min <- max(lam_max * 0.1, 1e-4)
+    }
+  } else {
+    lam_min <- lambda_min
+  }
+
+  if (nlambda == 1L) {
+    return(lam_min)
+  }
+  if (lam_min == 0) {
+    low_pos <- min(lam_max * 0.5, max(lam_max * 1e-4, 1e-6))
+    if (nlambda == 2L) {
+      return(c(lam_max, 0))
+    }
+    grid_pos <- exp(seq(log(lam_max), log(low_pos), length.out = nlambda - 1L))
+    return(c(grid_pos, 0))
+  }
+  lam_hi <- if (lam_min >= lam_max) max(1.0, lam_min) else lam_max
+  if (lam_hi == lam_min) {
+    return(rep(lam_min, nlambda))
+  }
+  return(exp(seq(log(lam_hi), log(lam_min), length.out = nlambda)))
+}
+
 #' Validate shared parametric solver control arguments
 #'
 #' Checks scalar flags, thread count, and degeneracy guard parameters shared by
@@ -52,10 +140,13 @@ prepare_CLIME_input <- function(x) {
 #'
 #' @param nthreads Positive integer thread count.
 #' @param shared_floor Scalar logical flag.
-#' @param max_nnz_per_col \code{NULL} or positive integer per-column nonzero
-#'   cap.
+#' @param max_nnz_per_col `"auto"`, `NULL`, or positive integer per-column
+#'   nonzero cap.
 #' @param stall_max Nonnegative integer zero-progress pivot limit.
 #' @param stall_eps Nonnegative numeric zero-progress threshold.
+#' @param cov_input Indicator (`1` for covariance input, `0` for data input).
+#' @param n_obs Number of rows in input matrix.
+#' @param n_dim Number of columns in input matrix.
 #'
 #' @return Validated integer `max_nnz_per_col` (`0L` when disabled).
 #' @keywords internal
@@ -64,55 +155,24 @@ validate_CLIME_controls <- function(
   shared_floor,
   max_nnz_per_col,
   stall_max,
-  stall_eps
+  stall_eps,
+  cov_input,
+  n_obs,
+  n_dim
 ) {
-  if (
-    !is.numeric(nthreads) ||
-      length(nthreads) != 1L ||
-      !is.finite(nthreads) ||
-      nthreads < 1 ||
-      nthreads %% 1 != 0
-  ) {
-    stop("nthreads must be a single positive integer")
-  }
-  if (
-    !is.logical(shared_floor) ||
-      length(shared_floor) != 1L ||
-      is.na(shared_floor)
-  ) {
-    stop("shared_floor must be a single logical value (TRUE or FALSE)")
-  }
+  assert_int(nthreads, lower = 1L)
+  assert_flag(shared_floor)
+  assert_int(stall_max, lower = 0L)
+  assert_number(stall_eps, lower = 0, finite = TRUE)
 
-  max_nnz_val <- 0L
-  if (!is.null(max_nnz_per_col)) {
-    if (
-      !is.numeric(max_nnz_per_col) ||
-        length(max_nnz_per_col) != 1L ||
-        !is.finite(max_nnz_per_col) ||
-        max_nnz_per_col < 1 ||
-        max_nnz_per_col %% 1 != 0
-    ) {
-      stop("max_nnz_per_col must be NULL or a single positive integer")
-    }
+  if (identical(max_nnz_per_col, "auto")) {
+    max_nnz_val <- if (cov_input == 0 && n_obs < n_dim) n_obs else 0L
+  } else if (is.null(max_nnz_per_col)) {
+    max_nnz_val <- 0L
+  } else if (test_int(max_nnz_per_col, lower = 1L)) {
     max_nnz_val <- max_nnz_per_col
-  }
-
-  if (
-    !is.numeric(stall_max) ||
-      length(stall_max) != 1L ||
-      !is.finite(stall_max) ||
-      stall_max < 0 ||
-      stall_max %% 1 != 0
-  ) {
-    stop("stall_max must be a single nonnegative integer")
-  }
-  if (
-    !is.numeric(stall_eps) ||
-      length(stall_eps) != 1L ||
-      !is.finite(stall_eps) ||
-      stall_eps < 0
-  ) {
-    stop("stall_eps must be a single nonnegative numeric value")
+  } else {
+    stop('max_nnz_per_col must be "auto", NULL, or a single positive integer')
   }
 
   return(max_nnz_val)
@@ -126,13 +186,14 @@ validate_CLIME_controls <- function(
 #' @param x Either an \code{n} by \code{d} data matrix or a \code{d} by \code{d}
 #'   sample covariance matrix. Symmetry is checked automatically to distinguish
 #'   the two (\code{n} is the sample size and \code{d} is the dimension).
-#' @param lambda.min Smallest value of lambda to explore when
-#'   \code{lambda_grid} is \code{NULL}. Defaults to \code{0.1}. Ignored when
-#'   \code{lambda_grid} is supplied, in which case the solver targets
-#'   \code{min(lambda_grid)}.
-#' @param nlambda Maximum simplex pivot steps per column. Defaults to
-#'   \code{50}. In raw-pivot mode (\code{lambda_grid = NULL}), this also caps
-#'   the returned path length.
+#' @param lambda.min Optional smallest value of lambda to explore when
+#'   \code{lambda_grid} is \code{"auto"} or \code{"pivot"}. Defaults to
+#'   \code{NULL}, which selects a data-aware floor scaled to the off-diagonal
+#'   activation threshold \eqn{\lambda_{\max}} and \eqn{\sqrt{\log d / n}} for
+#'   data matrices. Ignored when a numeric \code{lambda_grid} is supplied.
+#' @param nlambda Number of grid points in \code{lambda_grid = "auto"} mode, or
+#'   default per-column simplex pivot cap in \code{lambda_grid = "pivot"} mode.
+#'   Defaults to \code{50}.
 #' @param sparsity Logical flag indicating whether to compute per-step
 #'   off-diagonal sparsity along the path. Defaults to \code{TRUE}. Set to
 #'   \code{FALSE} to omit \code{sparsity} (returned as \code{NULL}).
@@ -140,25 +201,32 @@ validate_CLIME_controls <- function(
 #'   column-level parallelization in the C solver. Defaults to \code{1L} (serial
 #'   execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads
 #'   on Unix/macOS builds without OpenMP.
-#' @param lambda_grid Optional decreasing (non-increasing) numeric vector of
-#'   nonnegative regularization values. When supplied, each column snapshots its
-#'   exact LP solution only when \code{mu} crosses \code{lambda_grid[g]},
-#'   allocating \code{length(lambda_grid)} matrices instead of one matrix per
-#'   simplex pivot and removing \code{\link{fastclime.selector}} overhead.
+#' @param lambda_grid Path evaluation mode or explicit grid: \code{"auto"} (the
+#'   default) builds a log-spaced grid of length \code{nlambda} from the exact
+#'   off-diagonal activation threshold \eqn{\lambda_{\max}} down to
+#'   \code{lambda.min}; a decreasing nonnegative numeric vector evaluates at
+#'   those exact regularization values; \code{"pivot"} stores every raw simplex
+#'   breakpoint visited across columns.
 #' @param symmetrize Logical flag controlling in-place Cai-Liu-Luo
 #'   min-magnitude symmetrization (with upper-triangle tie break, matching
-#'   \code{\link{fastclime.selector}}) inside C. Defaults to \code{TRUE} when
-#'   \code{lambda_grid} is supplied and \code{FALSE} in raw-pivot mode.
+#'   \code{\link{fastclime.selector}}) inside C. Defaults to \code{TRUE} in
+#'   grid mode (\code{"auto"} or numeric \code{lambda_grid}) and \code{FALSE}
+#'   in \code{"pivot"} mode.
 #' @param shared_floor Logical flag enabling a cross-thread atomic floor. When
 #'   \code{TRUE} (the default), if any column terminates early at
-#'   \code{mu_clip} above the target floor (due to \code{nlambda},
+#'   \code{mu_clip} above the target floor (due to \code{max_steps},
 #'   \code{max_nnz_per_col}, \code{stall_max}, or infeasibility), the shared
 #'   floor is raised to \code{max(effective_floor, mu_clip)} so remaining
 #'   columns abort once \code{mu <= effective_floor}.
-#' @param max_nnz_per_col Optional positive integer capping the number of
-#'   nonzero entries (\code{|val| > 1e-5}) permitted per column, useful in
-#'   rank-deficient regimes (\code{n < d}) to bound support size. Defaults to
-#'   \code{NULL} (disabled).
+#' @param max_steps Optional positive integer capping simplex pivots per column.
+#'   Defaults to \code{NULL}, which uses \code{max(500L, 10L * G)} in grid mode
+#'   (where \code{G = length(lambda_grid)}) and \code{nlambda} in
+#'   \code{"pivot"} mode.
+#' @param max_nnz_per_col Per-column nonzero support cap (\code{|val| > 1e-5}):
+#'   \code{"auto"} (the default) caps at \code{nrow(x)} when \code{x} is a
+#'   rank-deficient data matrix (\code{n < d}) and disables the cap otherwise;
+#'   \code{NULL} disables the cap unconditionally; a positive integer enforces
+#'   an explicit limit.
 #' @param stall_max Nonnegative integer specifying the zero-progress pivot
 #'   limit \code{M}. A column terminates with status \code{"stall"} after
 #'   \code{M} consecutive pivots that fail to reduce its smallest achieved
@@ -174,19 +242,17 @@ validate_CLIME_controls <- function(
 #' \deqn{\min ||\Omega||_1 \quad \mathrm{subject\ to} \quad
 #'   ||\hat{\Sigma} \Omega - I||_\infty \le \lambda}
 #' where \eqn{\hat{\Sigma}} is the empirical covariance matrix and \eqn{\Omega}
-#' is the precision matrix. For incremental, zero-restart stepping across a
-#' regularization path (e.g., cross-validation with early stopping), see
+#' is the precision matrix. In default \code{lambda_grid = "auto"} mode, each
+#' column evaluates the exact LP optimum
+#' \eqn{x_B(\lambda_g) = b_B + \lambda_g \bar{b}_B} only when \eqn{\mu} crosses
+#' \eqn{\lambda_g}, bounding memory to \code{length(lambda_grid)} matrices and
+#' symmetrizing in-place in C. For incremental, zero-restart stepping across a
+#' regularization path (e.g., domain-specific cross-validation), see
 #' \code{\link{fastclime_init}} and \code{\link{fastclime_step}}. For
 #' fixed-tolerance CLIME variants with additional design constraints used in
 #' high-dimensional quantile regression inference, see
 #' \code{\link{fastclime.BK17}} (Bradic and Kolar, 2017) and
 #' \code{\link{fastclime.ZKL15}} (Zhao, Kolar and Liu, 2015).
-#'
-#' @note
-#' In raw-pivot mode (\code{lambda_grid = NULL}), the solver stops when either
-#' \code{nlambda} iterations, \code{lambda.min}, the shared floor, or a
-#' degeneracy guard is reached for each column. \code{lambdamtx} and
-#' \code{icovlist} are used by \code{\link{fastclime.selector}}.
 #'
 #' @return An object with S3 class \code{"fastclime"}:
 #' \item{data}{Input \code{n} by \code{d} data matrix or \code{d} by \code{d}
@@ -194,9 +260,9 @@ validate_CLIME_controls <- function(
 #' \item{cov.input}{Indicator of whether the input was a covariance matrix.}
 #' \item{sigmahat}{Empirical covariance matrix (equals \code{data} when
 #'   \code{cov.input} is 1).}
-#' \item{maxnlambda}{Actual path length across all columns (at most
-#'   \code{nlambda} in raw-pivot mode, or \code{length(lambda_grid)} in grid
-#'   mode).}
+#' \item{maxnlambda}{Actual path length across all columns
+#'   (\code{length(lambda_grid)} in grid mode, or at most \code{max_steps} in
+#'   \code{"pivot"} mode).}
 #' \item{lambdamtx}{A \code{maxnlambda} by \code{d} matrix of regularization
 #'   parameters per column.}
 #' \item{icovlist}{A \code{maxnlambda}-element list of \code{d} by \code{d}
@@ -204,8 +270,8 @@ validate_CLIME_controls <- function(
 #' \item{sparsity}{Numeric vector of length \code{maxnlambda} giving
 #'   off-diagonal sparsity at each path step when \code{sparsity = TRUE}, or
 #'   \code{NULL} when \code{sparsity = FALSE}.}
-#' \item{lambda_grid}{The evaluated grid vector in grid mode, or \code{NULL} in
-#'   raw-pivot mode.}
+#' \item{lambda_grid}{The evaluated numeric grid vector in grid mode, or
+#'   \code{NULL} in \code{"pivot"} mode.}
 #' \item{min_lambda}{Numeric vector of length \code{d} giving the smallest
 #'   \code{mu} achieved by each column.}
 #' \item{status}{Character vector of length \code{d} reporting per-column
@@ -235,72 +301,90 @@ validate_CLIME_controls <- function(
 #' @examples
 #' \dontrun{
 #' sim_obj <- fastclime.generator(n = 100, d = 20)
-#' fastclime_obj <- fastclime(sim_obj$data, 0.1)
+#' # Default automatic log-spaced grid starting at exact lambda_max
+#' fastclime_obj <- fastclime(sim_obj$data)
+#'
+#' # Raw simplex pivot path for fastclime.selector()
+#' pivot_obj <- fastclime(sim_obj$data, 0.1, lambda_grid = "pivot")
 #' selector_obj <- fastclime.selector(
-#'   fastclime_obj$lambdamtx,
-#'   fastclime_obj$icovlist,
+#'   pivot_obj$lambdamtx,
+#'   pivot_obj$icovlist,
 #'   0.2
 #' )
 #' fastclime.plot(selector_obj$adaj)
-#'
-#' grid_vec <- seq(0.6, 0.1, length.out = 10)
-#' grid_obj <- fastclime(sim_obj$data, nlambda = 200, lambda_grid = grid_vec)
 #' }
 #' @export
 fastclime <- function(
   x,
-  lambda.min = 0.1,
+  lambda.min = NULL,
   nlambda = 50,
   sparsity = TRUE,
   nthreads = 1L,
-  lambda_grid = NULL,
-  symmetrize = !is.null(lambda_grid),
+  lambda_grid = "auto",
+  symmetrize = !identical(lambda_grid, "pivot"),
   shared_floor = TRUE,
-  max_nnz_per_col = NULL,
+  max_steps = NULL,
+  max_nnz_per_col = "auto",
   stall_max = 50L,
   stall_eps = 1e-12
 ) {
   prepared <- prepare_CLIME_input(x)
+  assert_number(lambda.min, lower = 0, finite = TRUE, null.ok = TRUE)
+  assert_int(nlambda, lower = 1L)
+  assert_flag(sparsity)
+  assert_flag(symmetrize)
+  assert_int(max_steps, lower = 1L, null.ok = TRUE)
 
-  if (
-    !is.numeric(lambda.min) ||
-      length(lambda.min) != 1L ||
-      !is.finite(lambda.min) ||
-      lambda.min < 0
-  ) {
-    stop("lambda.min must be a single nonnegative numeric value")
-  }
-  if (
-    !is.numeric(nlambda) ||
-      length(nlambda) != 1L ||
-      !is.finite(nlambda) ||
-      nlambda < 1
-  ) {
-    stop("nlambda must be a single positive integer")
-  }
-  if (!is.logical(sparsity) || length(sparsity) != 1L || is.na(sparsity)) {
-    stop("sparsity must be a single logical value (TRUE or FALSE)")
-  }
-  if (
-    !is.logical(symmetrize) ||
-      length(symmetrize) != 1L ||
-      is.na(symmetrize)
-  ) {
-    stop("symmetrize must be a single logical value (TRUE or FALSE)")
-  }
-
-  if (!is.null(lambda_grid)) {
-    if (
-      !is.numeric(lambda_grid) ||
-        length(lambda_grid) < 1L ||
-        any(!is.finite(lambda_grid)) ||
-        any(lambda_grid < 0) ||
-        (length(lambda_grid) > 1L && any(diff(lambda_grid) > 0))
-    ) {
-      stop(
-        "lambda_grid must be a decreasing numeric vector of nonnegative values"
+  is_pivot <- identical(lambda_grid, "pivot")
+  if (identical(lambda_grid, "auto")) {
+    resolved_grid <- build_CLIME_auto_grid(
+      sigma_mat = prepared$sigma_input,
+      cov_input = prepared$cov.input,
+      n_obs = nrow(prepared$data),
+      lambda_min = lambda.min,
+      nlambda = nlambda
+    )
+    resolved_lambda_min <- min(resolved_grid)
+  } else if (is_pivot) {
+    resolved_grid <- NULL
+    resolved_lambda_min <- if (is.null(lambda.min)) {
+      build_CLIME_auto_grid(
+        sigma_mat = prepared$sigma_input,
+        cov_input = prepared$cov.input,
+        n_obs = nrow(prepared$data),
+        lambda_min = NULL,
+        nlambda = 1L
       )
+    } else {
+      lambda.min
     }
+  } else if (
+    test_numeric(
+      lambda_grid,
+      lower = 0,
+      finite = TRUE,
+      any.missing = FALSE,
+      min.len = 1L
+    ) &&
+      !is.unsorted(-lambda_grid)
+  ) {
+    resolved_grid <- as.double(lambda_grid)
+    resolved_lambda_min <- min(resolved_grid)
+  } else {
+    stop(
+      paste(
+        'lambda_grid must be "auto", "pivot", or a decreasing numeric vector',
+        "of nonnegative values"
+      )
+    )
+  }
+
+  resolved_max_steps <- if (!is.null(max_steps)) {
+    max_steps
+  } else if (is_pivot) {
+    nlambda
+  } else {
+    max(500L, 10L * length(resolved_grid))
   }
 
   max_nnz_val <- validate_CLIME_controls(
@@ -308,17 +392,20 @@ fastclime <- function(
     shared_floor = shared_floor,
     max_nnz_per_col = max_nnz_per_col,
     stall_max = stall_max,
-    stall_eps = stall_eps
+    stall_eps = stall_eps,
+    cov_input = prepared$cov.input,
+    n_obs = nrow(prepared$data),
+    n_dim = ncol(prepared$data)
   )
 
   param_out <- .Call(
     "C_parametric",
     prepared$sigma_input,
-    lambda.min,
-    nlambda,
+    resolved_lambda_min,
+    resolved_max_steps,
     sparsity,
     nthreads,
-    lambda_grid,
+    resolved_grid,
     symmetrize,
     shared_floor,
     max_nnz_val,
@@ -335,7 +422,7 @@ fastclime <- function(
     "lambdamtx" = param_out$lambdamtx,
     "icovlist" = param_out$icovlist,
     "sparsity" = param_out$sparsity,
-    "lambda_grid" = if (is.null(lambda_grid)) NULL else as.double(lambda_grid),
+    "lambda_grid" = resolved_grid,
     "min_lambda" = param_out$min_lambda,
     "status" = param_out$status,
     "effective_floor" = param_out$effective_floor

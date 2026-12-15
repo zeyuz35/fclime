@@ -15,8 +15,11 @@
 #'   to \code{1L}.
 #' @param shared_floor Logical flag enabling the cross-thread atomic floor.
 #'   Defaults to \code{TRUE}.
-#' @param max_nnz_per_col Optional positive integer capping nonzero entries
-#'   (\code{|val| > 1e-5}) per column. Defaults to \code{NULL} (disabled).
+#' @param max_nnz_per_col Per-column nonzero support cap (\code{|val| > 1e-5}):
+#'   \code{"auto"} (the default) caps at \code{nrow(x)} when \code{x} is a
+#'   rank-deficient data matrix (\code{n < d}) and disables the cap otherwise;
+#'   \code{NULL} disables the cap unconditionally; a positive integer enforces
+#'   an explicit limit.
 #' @param stall_max Nonnegative integer zero-progress pivot limit. Defaults to
 #'   \code{50L}. Set to \code{0L} to disable.
 #' @param stall_eps Nonnegative numeric zero-progress threshold. Defaults to
@@ -28,6 +31,8 @@
 #' \item{d}{Graph dimension.}
 #' \item{cov.input}{Indicator of whether the input was a covariance matrix.}
 #' \item{sigmahat}{Empirical \code{d} by \code{d} covariance matrix.}
+#' \item{lambda_max}{Closed-form off-diagonal activation threshold
+#'   \eqn{\lambda_{\max}} above which solutions are diagonal-only.}
 #'
 #' @seealso \code{\link{fastclime_step}}, \code{\link{fastclime_free}},
 #'   \code{\link{fastclime}}.
@@ -35,8 +40,8 @@
 #' \dontrun{
 #' sim_obj <- fastclime.generator(n = 100, d = 20, vis = FALSE, verbose = FALSE)
 #' state_obj <- fastclime_init(sim_obj$data, max_steps = 200L)
-#' step1 <- fastclime_step(state_obj, 0.4)
-#' step2 <- fastclime_step(state_obj, 0.2)
+#' step1 <- fastclime_step(state_obj, state_obj$lambda_max * 0.8)
+#' step2 <- fastclime_step(state_obj, state_obj$lambda_max * 0.4)
 #' fastclime_free(state_obj)
 #' }
 #' @export
@@ -45,28 +50,22 @@ fastclime_init <- function(
   max_steps = 500L,
   nthreads = 1L,
   shared_floor = TRUE,
-  max_nnz_per_col = NULL,
+  max_nnz_per_col = "auto",
   stall_max = 50L,
   stall_eps = 1e-12
 ) {
   prepared <- prepare_CLIME_input(x)
-
-  if (
-    !is.numeric(max_steps) ||
-      length(max_steps) != 1L ||
-      !is.finite(max_steps) ||
-      max_steps < 1 ||
-      max_steps %% 1 != 0
-  ) {
-    stop("max_steps must be a single positive integer")
-  }
+  assert_int(max_steps, lower = 1L)
 
   max_nnz_val <- validate_CLIME_controls(
     nthreads = nthreads,
     shared_floor = shared_floor,
     max_nnz_per_col = max_nnz_per_col,
     stall_max = stall_max,
-    stall_eps = stall_eps
+    stall_eps = stall_eps,
+    cov_input = prepared$cov.input,
+    n_obs = nrow(prepared$data),
+    n_dim = ncol(prepared$data)
   )
 
   handle_ptr <- .Call(
@@ -85,7 +84,8 @@ fastclime_init <- function(
     ptr = handle_ptr,
     d = ncol(prepared$sigma_input),
     cov.input = prepared$cov.input,
-    sigmahat = prepared$sigma_input
+    sigmahat = prepared$sigma_input,
+    lambda_max = compute_CLIME_lambda_max(prepared$sigma_input)
   )
   class(state_obj) <- "fastclime_state"
   return(state_obj)
@@ -134,38 +134,11 @@ fastclime_step <- function(
   sparsity = FALSE,
   nthreads = NULL
 ) {
-  if (!inherits(state, "fastclime_state")) {
-    stop("state must be a 'fastclime_state' object created by fastclime_init()")
-  }
-  if (
-    !is.numeric(target_lambda) ||
-      length(target_lambda) != 1L ||
-      !is.finite(target_lambda) ||
-      target_lambda < 0
-  ) {
-    stop("target_lambda must be a single nonnegative finite numeric value")
-  }
-  if (
-    !is.logical(symmetrize) ||
-      length(symmetrize) != 1L ||
-      is.na(symmetrize)
-  ) {
-    stop("symmetrize must be a single logical value (TRUE or FALSE)")
-  }
-  if (!is.logical(sparsity) || length(sparsity) != 1L || is.na(sparsity)) {
-    stop("sparsity must be a single logical value (TRUE or FALSE)")
-  }
-  if (!is.null(nthreads)) {
-    if (
-      !is.numeric(nthreads) ||
-        length(nthreads) != 1L ||
-        !is.finite(nthreads) ||
-        nthreads < 1 ||
-        nthreads %% 1 != 0
-    ) {
-      stop("nthreads must be NULL or a single positive integer")
-    }
-  }
+  assert_class(state, "fastclime_state")
+  assert_number(target_lambda, lower = 0, finite = TRUE)
+  assert_flag(symmetrize)
+  assert_flag(sparsity)
+  assert_int(nthreads, lower = 1L, null.ok = TRUE)
 
   step_out <- .Call(
     "C_parametric_step",
@@ -192,9 +165,7 @@ fastclime_step <- function(
 #' @seealso \code{\link{fastclime_init}}, \code{\link{fastclime_step}}.
 #' @export
 fastclime_free <- function(state) {
-  if (!inherits(state, "fastclime_state")) {
-    stop("state must be a 'fastclime_state' object created by fastclime_init()")
-  }
+  assert_class(state, "fastclime_state")
   .Call("C_parametric_free", state$ptr, PACKAGE = "fastclime")
   return(invisible(NULL))
 }
@@ -214,6 +185,7 @@ print.fastclime_state <- function(x, ...) {
   }
   cat("fastclime_state\n")
   cat("  Graph dimension: ", info$d, "\n", sep = "")
+  cat("  Off-diagonal lambda_max: ", signif(x$lambda_max, 5), "\n", sep = "")
   if (is.finite(info$last_lambda)) {
     cat("  Last target lambda: ", signif(info$last_lambda, 5), "\n", sep = "")
   } else {

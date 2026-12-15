@@ -67,71 +67,77 @@ test_that("fastclime and fastclime.selector validate inputs and flags", {
   Sigma_na <- Sigma
   Sigma_na[1, 1] <- NA
 
-  expect_error(
-    fastclime(Sigma_na),
-    "x must not contain NA, NaN, or Inf values"
-  )
+  expect_error(fastclime(Sigma_na), "Assertion on 'x' failed")
   expect_error(
     fastclime(Sigma, sparsity = NA),
-    "sparsity must be a single logical"
+    "Assertion on 'sparsity' failed"
   )
-  expect_error(
-    fastclime(Sigma, nthreads = 0),
-    "nthreads must be a single positive integer"
-  )
+  expect_error(fastclime(Sigma, nthreads = 0), "Assertion on 'nthreads' failed")
   expect_error(
     fastclime(Sigma, nthreads = 1.5),
-    "nthreads must be a single positive integer"
+    "Assertion on 'nthreads' failed"
   )
   expect_error(
     fastclime(Sigma, lambda_grid = c(0.1, 0.5)),
-    "lambda_grid must be a decreasing numeric vector"
+    'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
   )
   expect_error(
     fastclime(Sigma, lambda_grid = c(0.5, -0.1)),
-    "lambda_grid must be a decreasing numeric vector"
+    'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
+  )
+  expect_error(
+    fastclime(Sigma, lambda_grid = "invalid"),
+    'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
+  )
+  expect_error(
+    fastclime(Sigma, lambda_grid = NULL),
+    'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
+  )
+  expect_error(
+    fastclime(Sigma, max_steps = 0),
+    "Assertion on 'max_steps' failed"
   )
   expect_error(
     fastclime(Sigma, symmetrize = NA),
-    "symmetrize must be a single logical"
+    "Assertion on 'symmetrize' failed"
   )
   expect_error(
     fastclime(Sigma, shared_floor = NA),
-    "shared_floor must be a single logical"
+    "Assertion on 'shared_floor' failed"
   )
   expect_error(
     fastclime(Sigma, max_nnz_per_col = 0),
-    "max_nnz_per_col must be NULL or a single positive integer"
+    'max_nnz_per_col must be "auto", NULL, or a single positive integer'
   )
   expect_error(
     fastclime(Sigma, stall_max = -1),
-    "stall_max must be a single nonnegative integer"
+    "Assertion on 'stall_max' failed"
   )
   expect_error(
     fastclime(Sigma, stall_eps = -1e-6),
-    "stall_eps must be a single nonnegative numeric"
+    "Assertion on 'stall_eps' failed"
   )
   expect_error(
     fastclime_init(Sigma, max_steps = 0),
-    "max_steps must be a single positive integer"
+    "Assertion on 'max_steps' failed"
   )
   expect_error(
     fastclime_step(list(), 0.2),
-    "state must be a 'fastclime_state' object"
+    "Assertion on 'state' failed"
   )
   state_val <- fastclime_init(Sigma)
   expect_error(
     fastclime_step(state_val, -0.1),
-    "target_lambda must be a single nonnegative finite numeric value"
+    "Assertion on 'target_lambda' failed"
   )
   expect_error(
     fastclime_step(state_val, 0.2, nthreads = 0),
-    "nthreads must be NULL or a single positive integer"
+    "Assertion on 'nthreads' failed"
   )
   fastclime_free(state_val)
   expect_error(
     fastclime_free(list()),
-    "state must be a 'fastclime_state' object"
+    "Assertion on 'state' failed"
   )
 
   expect_error(

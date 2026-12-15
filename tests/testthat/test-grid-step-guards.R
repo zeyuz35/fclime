@@ -135,7 +135,12 @@ test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
 
   # Grid mode allocates only G matrices even when raw pivot path is much longer.
   raw_full_obj <- suppressMessages(
-    fastclime(sim_obj$data, lambda.min = 0.15, nlambda = 200L)
+    fastclime(
+      sim_obj$data,
+      lambda.min = 0.15,
+      nlambda = 200L,
+      lambda_grid = "pivot"
+    )
   )
   expect_gt(raw_full_obj$maxnlambda, length(grid_vec))
   expect_equal(grid_sym_1t$maxnlambda, length(grid_vec))
@@ -326,7 +331,7 @@ test_that("shared atomic floor aborts remaining columns above target floor", {
   obj_shared <- suppressMessages(
     fastclime(
       Sigma_blk,
-      nlambda = 5L,
+      max_steps = 5L,
       lambda_grid = grid_vec,
       shared_floor = TRUE,
       nthreads = 1L
@@ -335,7 +340,7 @@ test_that("shared atomic floor aborts remaining columns above target floor", {
   obj_unshared <- suppressMessages(
     fastclime(
       Sigma_blk,
-      nlambda = 5L,
+      max_steps = 5L,
       lambda_grid = grid_vec,
       shared_floor = FALSE,
       nthreads = 1L
@@ -344,7 +349,7 @@ test_that("shared atomic floor aborts remaining columns above target floor", {
   obj_shared_4t <- suppressMessages(
     fastclime(
       Sigma_blk,
-      nlambda = 5L,
+      max_steps = 5L,
       lambda_grid = grid_vec,
       shared_floor = TRUE,
       nthreads = 4L
@@ -455,9 +460,10 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
   stall_obj <- suppressMessages(
     fastclime(
       X_lowrank,
-      nlambda = 200L,
+      max_steps = 200L,
       lambda_grid = c(0.6, 0.05),
       shared_floor = TRUE,
+      max_nnz_per_col = NULL,
       stall_max = 2L,
       stall_eps = 0.05
     )
@@ -469,6 +475,7 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
     X_lowrank,
     max_steps = 200L,
     shared_floor = FALSE,
+    max_nnz_per_col = NULL,
     stall_max = 2L,
     stall_eps = 0.05
   )
@@ -480,12 +487,62 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
   nostall_obj <- suppressMessages(
     fastclime(
       X_lowrank,
-      nlambda = 200L,
+      max_steps = 200L,
       lambda_grid = c(0.6, 0.05),
       shared_floor = FALSE,
+      max_nnz_per_col = NULL,
       stall_max = 0L,
       stall_eps = 0.05
     )
   )
   expect_false(any(nostall_obj$status == "stall"))
+})
+
+test_that("default auto grid computes exact lambda_max and n < d rank cap", {
+  # Exact closed-form off-diagonal threshold for [[1, 0.5], [0.5, 1]] is 1/3.
+  Sigma_2 <- matrix(c(1, 0.5, 0.5, 1), nrow = 2)
+  auto_2_obj <- suppressMessages(fastclime(Sigma_2, nlambda = 10L))
+  expect_equal(auto_2_obj$maxnlambda, 10L)
+  expect_equal(auto_2_obj$lambda_grid[1L], 1 / 3, tolerance = 1e-12)
+  expect_equal(auto_2_obj$sparsity[1L], 0, tolerance = 1e-12)
+  expect_equal(auto_2_obj$sparsity[10L], 1, tolerance = 1e-12)
+  expect_equal(
+    auto_2_obj$icovlist[[10L]],
+    t(auto_2_obj$icovlist[[10L]]),
+    tolerance = 1e-12
+  )
+
+  # State handle exposes the same closed-form lambda_max.
+  state_2 <- fastclime_init(Sigma_2)
+  expect_equal(state_2$lambda_max, 1 / 3, tolerance = 1e-12)
+  fastclime_free(state_2)
+
+  # Default auto grid on n < d data automatically caps column support at n.
+  withr::local_seed(27935252)
+  n_obs <- 8L
+  n_dim <- 20L
+  X_hd <- matrix(rnorm(n_obs * n_dim), nrow = n_obs, ncol = n_dim)
+
+  auto_hd_obj <- suppressMessages(
+    fastclime(X_hd, nlambda = 8L, symmetrize = FALSE, shared_floor = FALSE)
+  )
+  expect_equal(auto_hd_obj$maxnlambda, 8L)
+  expect_true(all(diff(auto_hd_obj$lambda_grid) < 0))
+  expect_equal(auto_hd_obj$sparsity[1L], 0, tolerance = 1e-12)
+  for (idx_g in seq_along(auto_hd_obj$icovlist)) {
+    expect_true(all(
+      colSums(abs(auto_hd_obj$icovlist[[idx_g]]) > 1e-5) <= n_obs
+    ))
+  }
+
+  # lambda.min = 0 in auto mode includes exact 0 as the final grid point.
+  auto_zero_obj <- suppressMessages(
+    fastclime(Sigma_2, lambda.min = 0, nlambda = 5L)
+  )
+  expect_equal(auto_zero_obj$lambda_grid[5L], 0, tolerance = 1e-12)
+  expect_equal(
+    auto_zero_obj$icovlist[[5L]],
+    matrix(c(4 / 3, -2 / 3, -2 / 3, 4 / 3), nrow = 2),
+    tolerance = 1e-6
+  )
 })

@@ -199,7 +199,7 @@ test_that("dantzig and dantzig.selector satisfy LP feasibility", {
 test_that("fastclime recovers 2x2 coupled CLIME path and negative edges", {
   Sigma <- matrix(c(1, 0.5, 0.5, 1), nrow = 2)
   fastclime_obj <- suppressMessages(
-    fastclime(Sigma, lambda.min = 0, nlambda = 20)
+    fastclime(Sigma, lambda.min = 0, nlambda = 20, lambda_grid = "pivot")
   )
 
   # Closed-form breakpoints 1, 1/3, 0 with vertices 0, diag(2/3), Sigma^-1.
@@ -233,7 +233,9 @@ test_that("fastclime satisfies path-wide CLIME feasibility", {
   withr::local_seed(27935248)
   sim_obj <- fastclime.generator(n = 100, d = 20, vis = FALSE, verbose = FALSE)
 
-  fastclime_obj <- suppressMessages(fastclime(sim_obj$data, 0.1))
+  fastclime_obj <- suppressMessages(
+    fastclime(sim_obj$data, 0.1, lambda_grid = "pivot")
+  )
   expect_equal(sum(abs(fastclime_obj$icovlist[[1]])), 0)
 
   # Active steps satisfy ||Sigma_hat Omega_.j - e_j||_inf <= lambda per column.
@@ -271,7 +273,13 @@ test_that("fastclime satisfies path-wide CLIME feasibility", {
   # High-dimensional rank-deficient regime (n < d).
   sim_hd <- fastclime.generator(n = 25, d = 40, vis = FALSE, verbose = FALSE)
   fastclime_hd <- suppressMessages(
-    fastclime(sim_hd$data, lambda.min = 0.2, nlambda = 40)
+    fastclime(
+      sim_hd$data,
+      lambda.min = 0.2,
+      nlambda = 40,
+      lambda_grid = "pivot",
+      max_nnz_per_col = NULL
+    )
   )
   sigma_hd <- fastclime_hd$sigmahat
   ident_hd <- diag(ncol(sigma_hd))

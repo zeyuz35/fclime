@@ -4,7 +4,7 @@ test_that("fastclime recovers closed-form diagonal inverse and stops early", {
   Sigma <- diag(diag_vals)
 
   fastclime_obj <- suppressMessages(
-    fastclime(Sigma, lambda.min = 0.1, nlambda = 1000)
+    fastclime(Sigma, lambda.min = 0.1, nlambda = 1000, lambda_grid = "pivot")
   )
 
   expect_equal(fastclime_obj$maxnlambda, 2L)
@@ -48,7 +48,12 @@ test_that("fastclime handles carry-forward, 1-step, data.frame, and integers", {
   )
 
   fastclime_obj <- suppressMessages(
-    fastclime(sim_obj$data, lambda.min = 0.1, nlambda = 100)
+    fastclime(
+      sim_obj$data,
+      lambda.min = 0.1,
+      nlambda = 100,
+      lambda_grid = "pivot"
+    )
   )
   expect_equal(nrow(fastclime_obj$lambdamtx), fastclime_obj$maxnlambda)
   expect_length(fastclime_obj$icovlist, fastclime_obj$maxnlambda)
@@ -91,7 +96,12 @@ test_that("fastclime handles carry-forward, 1-step, data.frame, and integers", {
 
   # Single-step cap preserves 1 x d matrix shape for lambdamtx.
   fastclime_obj_1 <- suppressMessages(
-    fastclime(sim_obj$data, lambda.min = 0.1, nlambda = 1L)
+    fastclime(
+      sim_obj$data,
+      lambda.min = 0.1,
+      nlambda = 1L,
+      lambda_grid = "pivot"
+    )
   )
   expect_equal(fastclime_obj_1$maxnlambda, 1L)
   expect_equal(dim(fastclime_obj_1$lambdamtx), c(1L, 12L))
@@ -116,7 +126,12 @@ test_that("fastclime handles carry-forward, 1-step, data.frame, and integers", {
   # Integer symmetric matrix input is handled safely in C.
   Sigma_int <- diag(c(2L, 4L, 5L))
   fastclime_obj_int <- suppressMessages(
-    fastclime(Sigma_int, lambda.min = 0.1, nlambda = 10L)
+    fastclime(
+      Sigma_int,
+      lambda.min = 0.1,
+      nlambda = 10L,
+      lambda_grid = "pivot"
+    )
   )
   expect_equal(
     fastclime_obj_int$icovlist[[2]],
@@ -275,7 +290,13 @@ test_that("fastclime avoids nlambda * d^2 allocation on early-stopping paths", {
   Sigma <- diag(seq_len(n_dim))
 
   fastclime_obj <- suppressMessages(
-    fastclime(Sigma, lambda.min = 0.1, nlambda = nlambda, sparsity = FALSE)
+    fastclime(
+      Sigma,
+      lambda.min = 0.1,
+      nlambda = nlambda,
+      sparsity = FALSE,
+      lambda_grid = "pivot"
+    )
   )
 
   expect_equal(fastclime_obj$maxnlambda, 2L)
