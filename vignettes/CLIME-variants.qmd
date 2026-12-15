@@ -19,7 +19,7 @@ vignette: >
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
-suppressPackageStartupMessages(library(fastclime))
+suppressPackageStartupMessages(library(fclime))
 
 symmetrize_min <- function(Omega_raw) {
   t_Omega <- t(Omega_raw)
@@ -45,18 +45,18 @@ and their sample average. Controlling those remainders requires additional
 linear constraints on each column $\hat{\beta}_j$ of the precision matrix
 estimate.
 
-`fastclime` provides two constrained CLIME extensions alongside the vanilla
-parametric simplex solver. `fastclime.BK17()` implements the design-bounded
+`fclime` provides two constrained CLIME extensions alongside the vanilla
+parametric simplex solver. `fclime.BK17()` implements the design-bounded
 estimator of Bradic and Kolar (2017, Eq. 2.4) for uniform inference across a
-quantile regression process. `fastclime.ZKL15()` implements the design- and
+quantile regression process. `fclime.ZKL15()` implements the design- and
 mean-bounded estimator of Zhao, Kolar and Liu (2015, Section 3.5, Eq. 3.17) for
 high-dimensional simultaneous testing via multiplier bootstrap.
 
 | Function | Extra Constraints | LP Size (per column) | Default $\hat{\Sigma}$ | Output Form | Reference |
 |---|---|---|---|---|---|
-| `fastclime()` | None | Parametric path | Centered $(1 - 1/T)\mathrm{Cov}(X)$ | Full $\lambda$ path (`fastclime.selector()` symmetrizes) | Cai, Liu and Luo (2011) |
-| `fastclime.BK17()` | $\lVert X\beta_j \rVert_\infty \le \lambda_{2,j}$ | $2N$ vars, $2N + 2T$ rows | Uncentered $T^{-1} X^\top X$ | Fixed-tolerance unsymmetrized $\hat{\Omega}$ | Bradic and Kolar (2017) |
-| `fastclime.ZKL15()` | $\lVert X\beta_j \rVert_\infty \le \lambda_{2,j}$ and $\lvert T^{-1/2}\mathbf{1}^\top X\beta_j \rvert \le \lambda_{3,j}$ | $2N$ vars, $2N + 2T + 2$ rows | Uncentered $T^{-1} X^\top X$ | Fixed-tolerance unsymmetrized $\hat{\Omega}$ ($M' = \hat{\Omega}^\top$) | Zhao, Kolar and Liu (2015) |
+| `fclime()` | None | Parametric path | Centered $(1 - 1/T)\mathrm{Cov}(X)$ | Full $\lambda$ path (`fclime.selector()` symmetrizes) | Cai, Liu and Luo (2011) |
+| `fclime.BK17()` | $\lVert X\beta_j \rVert_\infty \le \lambda_{2,j}$ | $2N$ vars, $2N + 2T$ rows | Uncentered $T^{-1} X^\top X$ | Fixed-tolerance unsymmetrized $\hat{\Omega}$ | Bradic and Kolar (2017) |
+| `fclime.ZKL15()` | $\lVert X\beta_j \rVert_\infty \le \lambda_{2,j}$ and $\lvert T^{-1/2}\mathbf{1}^\top X\beta_j \rvert \le \lambda_{3,j}$ | $2N$ vars, $2N + 2T + 2$ rows | Uncentered $T^{-1} X^\top X$ | Fixed-tolerance unsymmetrized $\hat{\Omega}$ ($M' = \hat{\Omega}^\top$) | Zhao, Kolar and Liu (2015) |
 
 ## Nested Optimization Formulations
 
@@ -67,13 +67,13 @@ $e_j \in \mathbb{R}^N$ be the $j$-th standard basis vector. All three functions
 minimize the column $\ell_1$ norm $\lVert \beta \rVert_1$ independently for
 each column $j = 1, \dots, N$ over nested feasible sets.
 
-1. **Vanilla CLIME** (`fastclime()`):
+1. **Vanilla CLIME** (`fclime()`):
    $$
    \hat{\beta}_j = \arg\min_{\beta \in \mathbb{R}^N} \lVert \beta \rVert_1
    \quad \text{subject to} \quad
    \lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_1.
    $$
-2. **BK17** (`fastclime.BK17()`, Bradic and Kolar, 2017, Eq. 2.4): adds a
+2. **BK17** (`fclime.BK17()`, Bradic and Kolar, 2017, Eq. 2.4): adds a
    uniform observation-level design constraint,
    $$
    \lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_{1,j}, \qquad
@@ -82,7 +82,7 @@ each column $j = 1, \dots, N$ over nested feasible sets.
    Bounding $\max_{1 \le t \le T} \lvert x_t^\top \beta_j \rvert$ controls the
    weighted empirical-process remainders in the uniform Bahadur representation
    across quantile levels $\tau$.
-3. **ZKL15** (`fastclime.ZKL15()`, Zhao, Kolar and Liu, 2015, Eq. 3.17): adds
+3. **ZKL15** (`fclime.ZKL15()`, Zhao, Kolar and Liu, 2015, Eq. 3.17): adds
    both the observation-level design bound and a normalized sample-mean bound,
    $$
    \lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_{1,j}, \qquad
@@ -96,9 +96,9 @@ each column $j = 1, \dots, N$ over nested feasible sets.
    multiplier-bootstrap testing over growing coordinate sets.
 
 The solver mechanics differ between the vanilla path solver and the two
-constrained variants. `fastclime()` traces the entire regularization path in C
+constrained variants. `fclime()` traces the entire regularization path in C
 using the parametric simplex method (Pang, Liu and Vanderbei, 2014). Both
-`fastclime.BK17()` and `fastclime.ZKL15()` fix the tolerance parameters per
+`fclime.BK17()` and `fclime.ZKL15()` fix the tolerance parameters per
 column, split $\beta = \beta^+ - \beta^-$ with $\beta^+, \beta^- \ge 0$, and
 call `fastlp()` once per column on the resulting linear program of $2N$
 variables and $2N + 2T$ (or $2N + 2T + 2$) inequality constraints.
@@ -142,7 +142,7 @@ centering.
 
 ```{r compare-estimators}
 set.seed(27935248L)
-sim_obj <- fastclime.generator(
+sim_obj <- fclime.generator(
   n = 80,
   d = 10,
   graph = "band",
@@ -156,40 +156,40 @@ Omega_true <- sim_obj$omega
 ident_mat <- diag(ncol(X_design))
 
 lambda_1_val <- 0.2
-CLIME_obj <- fastclime(Sigma_emp, lambda_min = 0.05, nlambda = 100L)
-selector_obj <- fastclime.selector(
+CLIME_obj <- fclime(Sigma_emp, lambda_min = 0.05, nlambda = 100L)
+selector_obj <- fclime.selector(
   CLIME_obj,
   lambda = lambda_1_val,
   adj = FALSE
 )
 
-BK17_default <- fastclime.BK17(
+BK17_default <- fclime.BK17(
   X_design,
   Sigma = Sigma_emp,
   lambda_1 = lambda_1_val
 )
-ZKL15_default <- fastclime.ZKL15(
+ZKL15_default <- fclime.ZKL15(
   X_design,
   Sigma = Sigma_emp,
   lambda_1 = lambda_1_val
 )
-BK17_active <- fastclime.BK17(
+BK17_active <- fclime.BK17(
   X_design,
   Sigma = Sigma_emp,
   lambda_1 = lambda_1_val,
   lambda_2 = 2.5
 )
-ZKL15_active <- fastclime.ZKL15(
+ZKL15_active <- fclime.ZKL15(
   X_design,
   Sigma = Sigma_emp,
   lambda_1 = lambda_1_val,
   lambda_2 = 2.5,
   lambda_3 = 1.2
 )
-BK17_null_l1 <- fastclime.BK17(X_design, Sigma = Sigma_emp, lambda_1 = NULL)
+BK17_null_l1 <- fclime.BK17(X_design, Sigma = Sigma_emp, lambda_1 = NULL)
 
 estimates <- list(
-  "Vanilla CLIME (fastclime.selector)" = selector_obj$icov,
+  "Vanilla CLIME (fclime.selector)" = selector_obj$icov,
   "BK17 (default lambda_2)" = BK17_default$Omega,
   "ZKL15 (default lambda_2, lambda_3)" = ZKL15_default$Omega,
   "BK17 (lambda_2 = 2.5)" = BK17_active$Omega,
@@ -233,25 +233,25 @@ With default design tolerances (`lambda_2 = NULL` in
 `r round(max(BK17_default$lambda$lambda_2), 1)`] and `lambda_3 = NULL` in
 [`r round(min(ZKL15_default$lambda$lambda_3), 1)`,
 `r round(max(ZKL15_default$lambda$lambda_3), 1)`]), the extra bounds are slack
-on this well-conditioned sample, so `fastclime.BK17()` and `fastclime.ZKL15()`
+on this well-conditioned sample, so `fclime.BK17()` and `fclime.ZKL15()`
 return the same matrix ($\lVert \hat{\Omega} \rVert_1 =
-`r round(summary_tbl$l1_norm[2L], 2)`$). Vanilla `fastclime.selector()` differs
+`r round(summary_tbl$l1_norm[2L], 2)`$). Vanilla `fclime.selector()` differs
 slightly because it selects from discrete breakpoints on the parametric path
 and applies min-magnitude symmetrization, which can lift
 $\max \lvert (\hat{\Sigma}\hat{\Omega} - I)_{jk} \rvert$ above $\lambda_1$.
 
-Tightening `lambda_2 = 2.5` activates the design bound in `fastclime.BK17()`,
+Tightening `lambda_2 = 2.5` activates the design bound in `fclime.BK17()`,
 reducing $\max \lvert X\hat{\Omega} \rvert$ from
 `r round(summary_tbl$max_design[2L], 3)` to
 `r round(summary_tbl$max_design[4L], 3)` while increasing
 $\lVert \hat{\Omega} \rVert_1$ to `r round(summary_tbl$l1_norm[4L], 2)`. Adding
-`lambda_3 = 1.2` in `fastclime.ZKL15()` binds both extra constraints
+`lambda_3 = 1.2` in `fclime.ZKL15()` binds both extra constraints
 simultaneously ($\max \lvert X\hat{\Omega} \rvert =
 `r round(summary_tbl$max_design[5L], 3)`$ and
 $\max \lvert T^{-1/2}\mathbf{1}^\top X\hat{\Omega} \rvert =
 `r round(summary_tbl$max_mean[5L], 3)`$), raising $\lVert \hat{\Omega} \rVert_1$
 to `r round(summary_tbl$l1_norm[5L], 2)`. By contrast, calling
-`fastclime.BK17(..., lambda_1 = NULL)` produces tolerances between
+`fclime.BK17(..., lambda_1 = NULL)` produces tolerances between
 `r formatC(min(BK17_null_l1$lambda$lambda_1), format = "e", digits = 2)` and
 `r formatC(max(BK17_null_l1$lambda$lambda_1), format = "e", digits = 2)`,
 yielding an all-zero matrix (`max(abs(BK17_null_l1$Omega)) ==
@@ -265,8 +265,8 @@ column under $\lVert \hat{\Sigma}\beta - e_j \rVert_\infty \le \lambda_1$,
 `fastlp()` reports infeasibility, that column of `Omega` becomes `NA`, and
 `results[[j]]` records `status = "error"` along with the solver message.
 
-The left panel below sweeps `lambda_2` in `fastclime.BK17()` at fixed
-`lambda_1 = 0.2`. The right panel sweeps `lambda_3` in `fastclime.ZKL15()` at
+The left panel below sweeps `lambda_2` in `fclime.BK17()` at fixed
+`lambda_1 = 0.2`. The right panel sweeps `lambda_3` in `fclime.ZKL15()` at
 fixed `lambda_1 = 0.2` and `lambda_2 = 3.2`.
 
 ```{r sensitivity-sweep, fig.width = 8, fig.height = 4}
@@ -275,7 +275,7 @@ sweep_BK17 <- do.call(
   rbind,
   lapply(lambda_2_grid, function(lam2) {
     BK17_step <- suppressMessages(
-      fastclime.BK17(
+      fclime.BK17(
         X_design,
         Sigma = Sigma_emp,
         lambda_1 = lambda_1_val,
@@ -305,7 +305,7 @@ sweep_ZKL15 <- do.call(
   rbind,
   lapply(lambda_3_grid, function(lam3) {
     ZKL15_step <- suppressMessages(
-      fastclime.ZKL15(
+      fclime.ZKL15(
         X_design,
         Sigma = Sigma_emp,
         lambda_1 = lambda_1_val,
@@ -429,7 +429,7 @@ locate the failing columns before relaxing `lambda_2` or `lambda_3`:
 ```{r check-infeasibility}
 #| code-fold: false
 ZKL15_infeasible <- suppressMessages(
-  fastclime.ZKL15(
+  fclime.ZKL15(
     X_design,
     Sigma = Sigma_emp,
     lambda_1 = lambda_1_val,
@@ -448,28 +448,28 @@ ZKL15_infeasible$results[[which(col_status != "success")[1L]]]$message
 
 ## Practical Guidance
 
-- **Selecting an estimator:** use `fastclime()` when you need an entire
+- **Selecting an estimator:** use `fclime()` when you need an entire
   regularization path for graphical modeling or precision estimation. Use
-  `fastclime.BK17()` for uniform quantile process inference, including designs
-  with an intercept column. Use `fastclime.ZKL15()` for simultaneous
+  `fclime.BK17()` for uniform quantile process inference, including designs
+  with an intercept column. Use `fclime.ZKL15()` for simultaneous
   multiplier-bootstrap inference on zero-mean designs.
-- **Covariance centering:** `fastclime(X)` mean-centers `X` via
-  `cov(X) * (1 - 1 / nrow(X))`, whereas `fastclime.BK17(X)` and
-  `fastclime.ZKL15(X)` compute the uncentered second-moment matrix
+- **Covariance centering:** `fclime(X)` mean-centers `X` via
+  `cov(X) * (1 - 1 / nrow(X))`, whereas `fclime.BK17(X)` and
+  `fclime.ZKL15(X)` compute the uncentered second-moment matrix
   $T^{-1} X^\top X$ when `Sigma = NULL`. Pass `Sigma` explicitly whenever you
   need a specific centering convention.
-- **Symmetrization and orientation:** `fastclime.BK17()` and
-  `fastclime.ZKL15()` return unsymmetrized column-wise solutions. Apply
+- **Symmetrization and orientation:** `fclime.BK17()` and
+  `fclime.ZKL15()` return unsymmetrized column-wise solutions. Apply
   min-magnitude symmetrization to obtain the symmetric estimator in Bradic and
   Kolar (2017, Section 2), or transpose (`t(ZKL15_obj$Omega)`) to match the
   row-stacked $M'$ matrix in Zhao, Kolar and Liu (2015, Eq. 3.17).
-- **Scaling and parallelism:** `fastclime()` parallelizes across columns in C
-  through `nthreads`. `fastclime.BK17()` and `fastclime.ZKL15()` solve $N$
+- **Scaling and parallelism:** `fclime()` parallelizes across columns in C
+  through `nthreads`. `fclime.BK17()` and `fclime.ZKL15()` solve $N$
   larger linear programs (each adding $2T$ or $2T + 2$ rows) via `fastlp()` and
   support fork-based parallelism on Unix and macOS through `nthreads`.
   Because each variant adds $2T$ design rows per column, per-solve cost grows
   with $T$ as well as $N$ (for multi-solver vanilla CLIME timings, see
-  `vignette("benchmarks", package = "fastclime")`).
+  `vignette("benchmarks", package = "fclime")`).
 
 ## References
 

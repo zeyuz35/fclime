@@ -1,6 +1,6 @@
-# Benchmark: fastclime vs HiGHS vs Gurobi vs MOSEK vs COPT vs flare vs CVXR
+# Benchmark: fclime vs HiGHS vs Gurobi vs MOSEK vs COPT vs flare vs CVXR
 #
-# Produces the cached results shown in vignette("benchmarks", "fastclime").
+# Produces the cached results shown in vignette("benchmarks", "fclime").
 #
 # Uses flare's documented example data cases (sugm, sugm.generator topologies,
 # and bundled eyedata) plus a band-graph dimension sweep (d = 50 to 400) on
@@ -9,7 +9,7 @@
 # are directly comparable across all solvers.
 #
 # Requirements:
-# - Open source (CRAN): fastclime, highs, flare, CVXR, Matrix, bench.
+# - Open source (CRAN): fclime, highs, flare, CVXR, Matrix, bench.
 # - Commercial (licence required, not on CRAN): gurobi (Gurobi Optimization),
 #   Rmosek (MOSEK ApS), coptr (Cardinal Operations). Academic licences are
 #   available free of charge from each vendor.
@@ -21,8 +21,8 @@
 #
 # Notes:
 # - Native HiGHS reuses a single persistent dual-simplex solver object per case
-#   (d ranged constraints, 2d split variables) and warm-starts across columns and
-#   lambda values via cbounds().
+#   (d ranged constraints, 2d split variables) and warm-starts across columns
+#   and lambda values via cbounds().
 # - Native Gurobi (ranged-slack d-row formulation, Method = 1) and Rmosek (d
 #   ranged constraints, OPTIMIZER_DUAL_SIMPLEX) both solve column-wise in 1
 #   thread and warm-start the simplex basis along the lambda grid per column.
@@ -35,7 +35,7 @@
 
 # Libraries --------------------------------------------------------------------
 
-library(fastclime)
+library(fclime)
 library(highs)
 library(Matrix)
 library(flare)
@@ -103,7 +103,7 @@ if (!all(has_solver)) {
 base_seed <- 27935248L
 n_lambda_grid <- 5L
 lambda_min_ratio <- 0.4
-fastclime_max_steps <- 500L
+fclime_max_steps <- 500L
 bench_iterations <- 3L
 n_threads_parallel <- 4L
 CVXR_solver <- intersect(
@@ -239,24 +239,26 @@ for (case_name in names(cases)) {
     lambda_target
   ))
 
-  ## fastclime (1 thread, full path + selection over lambda_grid) --------------
+  ## fclime (1 thread, full path + selection over lambda_grid) -----------------
 
   bm_fc1 <- mark(
     {
-      fastclime_1t_obj <- suppressMessages(fastclime(
+      fclime_1t_obj <- suppressMessages(fclime(
         sigma_pert,
         lambda.min = lambda_min,
-        nlambda = fastclime_max_steps,
+        nlambda = fclime_max_steps,
         sparsity = FALSE,
         nthreads = 1L
       ))
       fc1_path <- lapply(lambda_grid, function(lam) {
-        fastclime.selector(
-          fastclime_1t_obj$lambdamtx,
-          fastclime_1t_obj$icovlist,
-          lambda = lam,
-          adaj = FALSE
-        )$icov
+        return(
+          fclime.selector(
+            fclime_1t_obj$lambdamtx,
+            fclime_1t_obj$icovlist,
+            lambda = lam,
+            adaj = FALSE
+          )$icov
+        )
       })
     },
     iterations = bench_iterations,
@@ -264,24 +266,26 @@ for (case_name in names(cases)) {
   )
   omega_fc1 <- fc1_path[[n_lambda_grid]]
 
-  ## fastclime (parallel, full path + selection over lambda_grid) --------------
+  ## fclime (parallel, full path + selection over lambda_grid) -----------------
 
   bm_fc_par <- mark(
     {
-      fastclime_par_obj <- suppressMessages(fastclime(
+      fclime_par_obj <- suppressMessages(fclime(
         sigma_pert,
         lambda.min = lambda_min,
-        nlambda = fastclime_max_steps,
+        nlambda = fclime_max_steps,
         sparsity = FALSE,
         nthreads = n_threads_parallel
       ))
       fc_par_path <- lapply(lambda_grid, function(lam) {
-        fastclime.selector(
-          fastclime_par_obj$lambdamtx,
-          fastclime_par_obj$icovlist,
-          lambda = lam,
-          adaj = FALSE
-        )$icov
+        return(
+          fclime.selector(
+            fclime_par_obj$lambdamtx,
+            fclime_par_obj$icovlist,
+            lambda = lam,
+            adaj = FALSE
+          )$icov
+        )
       })
     },
     iterations = bench_iterations,
@@ -593,9 +597,9 @@ for (case_name in names(cases)) {
   omega_exact <- if (!is.null(omega_CVXR)) omega_CVXR else omega_highs
 
   solvers <- list(
-    list(name = "fastclime_1t", bm = bm_fc1, omega = omega_fc1),
+    list(name = "fclime_1t", bm = bm_fc1, omega = omega_fc1),
     list(
-      name = paste0("fastclime_", n_threads_parallel, "t"),
+      name = paste0("fclime_", n_threads_parallel, "t"),
       bm = bm_fc_par,
       omega = omega_fc_par
     ),
@@ -633,12 +637,12 @@ for (case_name in names(cases)) {
       case = case_name,
       n = n_obs,
       d = n_dim,
-      path_len = fastclime_1t_obj$maxnlambda,
+      path_len = fclime_1t_obj$maxnlambda,
       lambda = round(lambda_target, 4),
       solver = entry$name,
       reference = if (run_CVXR) "CVXR" else "highs",
-      median_ms = round(as.numeric(entry$bm$median) * 1000, 2),
-      mem_alloc_mb = round(as.numeric(entry$bm$mem_alloc) / 1024^2, 2),
+      median_ms = round(c(entry$bm$median) * 1000, 2),
+      mem_alloc_mb = round(c(entry$bm$mem_alloc) / 1024^2, 2),
       max_viol = round(max_viol, 4),
       l1_norm = round(l1_norm, 2),
       frob_vs_exact = round(frob_exact, 4),
@@ -668,7 +672,7 @@ cpu_model <- switch(
   NA_character_
 )
 solver_pkgs <- c(
-  "fastclime",
+  "fclime",
   "highs",
   unname(c(gurobi = "gurobi", MOSEK = "Rmosek", COPT = "coptr")[has_solver]),
   "flare",
@@ -683,7 +687,9 @@ run_meta <- list(
   blas = sessionInfo()$BLAS,
   packages = vapply(
     solver_pkgs,
-    function(pkg) as.character(packageVersion(pkg)),
+    function(pkg) {
+      return(format(packageVersion(pkg)))
+    },
     character(1L)
   ),
   CVXR_solver = CVXR_solver,
@@ -692,7 +698,7 @@ run_meta <- list(
   bench_iterations = bench_iterations,
   n_lambda_grid = n_lambda_grid,
   lambda_min_ratio = lambda_min_ratio,
-  fastclime_max_steps = fastclime_max_steps,
+  fclime_max_steps = fclime_max_steps,
   base_seed = base_seed
 )
 

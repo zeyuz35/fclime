@@ -1,5 +1,5 @@
 ---
-title: "Benchmarking fastclime"
+title: "Benchmarking fclime"
 author: "Ze Yu Zhong"
 date: today
 date-format: "MMMM YYYY"
@@ -12,27 +12,35 @@ format:
     code-summary: "Show code"
     html-math-method: mathjax
 vignette: >
-  %\VignetteIndexEntry{Benchmarking fastclime}
+  %\VignetteIndexEntry{Benchmarking fclime}
   %\VignetteEngine{quarto::html}
   %\VignetteEncoding{UTF-8}
 ---
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
-options(knitr.kable.NA = "\u2014")
-suppressPackageStartupMessages(library(fastclime))
+suppressPackageStartupMessages(library(fclime))
 
-# Cached results from inst/benchmarks/benchmark_CLIME.R --------------------------
+# Inputs: arguments forwarded to knitr::kable().
+# Output: knitr_kable table with em-dash NA formatting.
+render_kable <- function(...) {
+  return(withr::with_options(
+    list(knitr.kable.NA = "\u2014"),
+    knitr::kable(...)
+  ))
+}
+
+# Cached results from inst/benchmarks/benchmark_CLIME.R ------------------------
 bench_res <- readRDS(
-  system.file("extdata", "benchmark_CLIME.rds", package = "fastclime")
+  system.file("extdata", "benchmark_CLIME.rds", package = "fclime")
 )
-res <- bench_res$results
+bench_tbl <- bench_res$results
 meta <- bench_res$meta
 
 ## Display labels --------------------------------------------------------------
 solver_labels <- c(
-  fastclime_1t = "fastclime (1 thread)",
-  fastclime_4t = "fastclime (4 threads)",
+  fclime_1t = "fclime (1 thread)",
+  fclime_4t = "fclime (4 threads)",
   highs_native = "HiGHS",
   gurobi_native = "Gurobi",
   MOSEK_native = "MOSEK",
@@ -51,23 +59,30 @@ case_labels <- c(
   band_d400 = "Band, g = 3",
   eyedata = "Eye disease (real)"
 )
-res$solver <- factor(
-  res$solver,
-  levels = intersect(names(solver_labels), res$solver)
-)
-res$case <- factor(res$case, levels = unique(res$case))
-case_info <- res[!duplicated(res$case), c("case", "n", "d", "lambda", "path_len")]
+case_info <- bench_tbl[
+  !duplicated(bench_tbl$case),
+  c("case", "n", "d", "lambda", "path_len")
+]
 case_rows <- sprintf(
   "%s (n = %d, d = %d)",
-  case_labels[as.character(case_info$case)],
+  case_labels[case_info$case],
   case_info$n,
   case_info$d
 )
+bench_tbl$solver <- factor(
+  bench_tbl$solver,
+  levels = intersect(names(solver_labels), bench_tbl$solver)
+)
+bench_tbl$case <- factor(bench_tbl$case, levels = unique(bench_tbl$case))
 
-# Inputs: metric column name in res.
+# Inputs: metric column name in bench_tbl.
 # Output: case-by-solver matrix with display row and column names.
 wide_metric <- function(metric) {
-  ret_mat <- tapply(res[[metric]], list(res$case, res$solver), identity)
+  ret_mat <- tapply(
+    bench_tbl[[metric]],
+    list(bench_tbl$case, bench_tbl$solver),
+    identity
+  )
   dimnames(ret_mat) <- list(case_rows, solver_labels[colnames(ret_mat)])
   return(ret_mat)
 }
@@ -80,7 +95,7 @@ LP_solvers <- intersect(
   c("HiGHS", "Gurobi", "MOSEK", "COPT"),
   colnames(runtime_ms)
 )
-fc_1t <- runtime_ms[, "fastclime (1 thread)"]
+fc_1t <- runtime_ms[, "fclime (1 thread)"]
 speedup_LP <- runtime_ms[, LP_solvers, drop = FALSE] / fc_1t
 speedup_flare <- runtime_ms[, "flare (ADMM)"] / fc_1t
 fmt_x <- function(x) {
@@ -102,11 +117,11 @@ reduces to one linear program per column of $\Omega$, controlled by a tuning
 parameter $\lambda$. In practice $\lambda$ is never known in advance, so users
 need solutions over a whole grid of $\lambda$ values.
 
-`fastclime` solves CLIME with the **parametric simplex method** (Pang, Liu and
+`fclime` solves CLIME with the **parametric simplex method** (Pang, Liu and
 Vanderbei, 2014). Instead of solving a fresh linear program for each $\lambda$,
 it traces every column's solution continuously as $\lambda$ decreases. A single
-call to `fastclime()` returns the **entire regularization path**, and
-`fastclime.selector()` reads off the estimate at any $\lambda$ on that path
+call to `fclime()` returns the **entire regularization path**, and
+`fclime.selector()` reads off the estimate at any $\lambda$ on that path
 without solving anything again. This vignette shows what that looks like in
 practice and how it compares with general-purpose linear programming solvers
 and with the ADMM solver in `flare`.
@@ -136,16 +151,16 @@ $\lambda = 0.1$.
 
 ```{r quick-fit}
 set.seed(27935248L)
-sim <- fastclime.generator(n = 200, d = 50, graph = "hub")
-fit <- fastclime(sim$data, lambda_min = 0.1)
-fit
+sim <- fclime.generator(n = 200, d = 50, graph = "hub")
+fclime_obj <- fclime(sim$data, lambda_min = 0.1)
+fclime_obj
 ```
 
 The fitted object stores the whole path. Plotting it shows how the estimated
 graph fills in as $\lambda$ decreases.
 
 ```{r quick-path, fig.width = 6, fig.height = 4}
-plot(fit)
+plot(fclime_obj)
 ```
 
 Any $\lambda$ on the path is available immediately. The sparsity of the
@@ -156,11 +171,11 @@ lambda_grid <- c(0.4, 0.3, 0.2, 0.15, 0.1)
 path_sparsity <- vapply(
   lambda_grid,
   function(lam) {
-    return(fastclime.selector(fit, lam)$sparsity)
+    return(fclime.selector(fclime_obj, lam)$sparsity)
   },
   numeric(1L)
 )
-knitr::kable(
+render_kable(
   data.frame(lambda = lambda_grid, sparsity = round(path_sparsity, 4)),
   col.names = c("$\\lambda$", "Edge density")
 )
@@ -171,37 +186,50 @@ the estimated graph against the true graph used to simulate the data.
 
 ```{r quick-graph, fig.width = 8, fig.height = 4}
 lambda_theory <- sqrt(log(50) / 200)
-sel <- fastclime.selector(fit, lambda_theory)
+sel <- fclime.selector(fclime_obj, lambda_theory)
 
-true_adj <- as.matrix(sim$theta) != 0
-est_adj <- as.matrix(sel$adj) != 0
-upper_idx <- upper.tri(true_adj)
-true_positive_rate <- sum(est_adj & true_adj & upper_idx) /
-  sum(true_adj & upper_idx)
-false_positive_rate <- sum(est_adj & !true_adj & upper_idx) /
-  sum(!true_adj & upper_idx)
+true_adj <- sim$theta != 0
+est_adj <- sel$adj != 0
+true_upper <- Matrix::triu(true_adj, k = 1L)
+est_upper <- Matrix::triu(est_adj, k = 1L)
+n_pairs <- nrow(true_adj) * (nrow(true_adj) - 1L) / 2L
+n_true <- sum(true_upper)
+n_tp <- sum(est_upper & true_upper)
+true_positive_rate <- n_tp / n_true
+false_positive_rate <- (sum(est_upper) - n_tp) / (n_pairs - n_true)
 
-true_graph <- igraph::graph_from_adjacency_matrix(true_adj, mode = "undirected")
-est_graph <- igraph::graph_from_adjacency_matrix(est_adj, mode = "undirected")
+true_graph <- igraph::graph_from_adjacency_matrix(
+  true_adj,
+  mode = "undirected",
+  diag = FALSE
+)
+est_graph <- igraph::graph_from_adjacency_matrix(
+  est_adj,
+  mode = "undirected",
+  diag = FALSE
+)
 graph_layout <- igraph::layout_with_fr(true_graph)
-old_par <- par(mfrow = c(1, 2), mar = c(0, 0, 2, 0))
-plot(
-  true_graph,
-  layout = graph_layout,
-  vertex.size = 5,
-  vertex.label = NA,
-  vertex.color = "steelblue",
-  main = "True graph"
+withr::with_par(
+  list(mfrow = c(1, 2), mar = c(0, 0, 2, 0)),
+  {
+    plot(
+      true_graph,
+      layout = graph_layout,
+      vertex.size = 5,
+      vertex.label = NA,
+      vertex.color = "steelblue",
+      main = "True graph"
+    )
+    plot(
+      est_graph,
+      layout = graph_layout,
+      vertex.size = 5,
+      vertex.label = NA,
+      vertex.color = "firebrick",
+      main = sprintf("fclime, lambda = %.3f", lambda_theory)
+    )
+  }
 )
-plot(
-  est_graph,
-  layout = graph_layout,
-  vertex.size = 5,
-  vertex.label = NA,
-  vertex.color = "firebrick",
-  main = sprintf("fastclime, lambda = %.3f", lambda_theory)
-)
-par(old_par)
 ```
 
 At $\lambda = `r round(lambda_theory, 3)`$ the estimate recovers
@@ -214,7 +242,7 @@ The benchmark solves the same CLIME problems with each solver below.
 
 | Solver | Method | Licence | Path strategy |
 |---|---|---|---|
-| `fastclime` | Parametric simplex | Open source (GPL-2) | One run gives the full path; any $\lambda$ selected afterwards |
+| `fclime` | Parametric simplex | Open source (GPL-2) | One run gives the full path; any $\lambda$ selected afterwards |
 | HiGHS (`highs`) | Dual simplex | Open source (MIT) | One LP per column and $\lambda$, warm-started |
 | Gurobi (`gurobi`) | Dual simplex | Commercial | One LP per column and $\lambda$, warm-started |
 | MOSEK (`Rmosek`) | Dual simplex | Commercial | One LP per column and $\lambda$, warm-started |
@@ -222,9 +250,9 @@ The benchmark solves the same CLIME problems with each solver below.
 | `flare` | ADMM (approximate) | Open source (GPL-2) | Iterative solve per $\lambda$ |
 | `CVXR` + ECOS | Interior point via a modelling layer | Open source | One matrix LP per $\lambda$ |
 
-Every solver except the 4-thread `fastclime` run uses a single thread. The
+Every solver except the 4-thread `fclime` run uses a single thread. The
 commercial solvers appear here through cached results only; you do not need
-them to use `fastclime` or to build this vignette.
+them to use `fclime` or to build this vignette.
 
 ## Benchmark Design
 
@@ -239,7 +267,7 @@ them to use `fastclime` or to build this vignette.
   default, and the same `r meta$n_lambda_grid`-point log-spaced $\lambda$ grid
   from $\lambda_{\max}$ down to
   $`r meta$lambda_min_ratio` \lambda_{\max}$.
-- **What is timed.** Each timing covers the full grid. For `fastclime` that
+- **What is timed.** Each timing covers the full grid. For `fclime` that
   includes computing the path *and* selecting the estimate at every grid
   value. Times are medians over `r meta$bench_iterations` repetitions (one
   repetition for the slowest solvers when $d \ge 150$).
@@ -247,9 +275,9 @@ them to use `fastclime` or to build this vignette.
   `CVXR` when $d \le `r meta$CVXR_max_dim`$ and from HiGHS otherwise.
 
 ```{r design-table}
-knitr::kable(
+render_kable(
   data.frame(
-    case = case_labels[as.character(case_info$case)],
+    case = case_labels[case_info$case],
     n = case_info$n,
     d = case_info$d,
     lambda = case_info$lambda,
@@ -260,14 +288,14 @@ knitr::kable(
     "n",
     "d",
     "Smallest $\\lambda$",
-    "fastclime path steps"
+    "fclime path steps"
   ),
   row.names = FALSE
 )
 ```
 
 ```{r machine-table}
-knitr::kable(
+render_kable(
   data.frame(
     item = c("Date", "CPU", "R", "BLAS", names(meta$packages)),
     value = c(
@@ -290,51 +318,55 @@ knitr::kable(
 Median wall-clock time in milliseconds to solve the full $\lambda$ grid.
 
 ```{r runtime-table}
-knitr::kable(runtime_ms, digits = 1L, format.args = list(big.mark = ","))
+render_kable(runtime_ms, digits = 1L, format.args = list(big.mark = ","))
 ```
 
 RUNTIME_PROSE
 
 ```{r runtime-scaling, fig.width = 7, fig.height = 4.5}
-sweep_idx <- res$case %in% c("band_g3", "band_d100", "band_d200", "band_d400")
-sweep_res <- res[sweep_idx, ]
+sweep_idx <- bench_tbl$case %in%
+  c("band_g3", "band_d100", "band_d200", "band_d400")
+sweep_res <- bench_tbl[sweep_idx, ]
 sweep_solvers <- levels(droplevels(sweep_res$solver))
 line_cols <- seq_along(sweep_solvers)
-old_par <- par(mar = c(4.5, 4.5, 1, 9), xpd = FALSE)
-plot(
-  NA,
-  xlim = range(sweep_res$d),
-  ylim = range(sweep_res$median_ms),
-  log = "xy",
-  xaxt = "n",
-  xlab = "Dimension d (band graph, n = 200)",
-  ylab = "Median time (ms, log scale)"
+withr::with_par(
+  list(mar = c(4.5, 4.5, 1, 9), xpd = FALSE),
+  {
+    plot(
+      NA,
+      xlim = range(sweep_res$d),
+      ylim = range(sweep_res$median_ms),
+      log = "xy",
+      xaxt = "n",
+      xlab = "Dimension d (band graph, n = 200)",
+      ylab = "Median time (ms, log scale)"
+    )
+    axis(1, at = sort(unique(sweep_res$d)))
+    for (solver_idx in seq_along(sweep_solvers)) {
+      solver_res <- sweep_res[sweep_res$solver == sweep_solvers[solver_idx], ]
+      solver_res <- solver_res[order(solver_res$d), ]
+      lines(
+        solver_res$d,
+        solver_res$median_ms,
+        type = "b",
+        pch = 19,
+        col = line_cols[solver_idx],
+        lwd = 2
+      )
+    }
+    legend(
+      "topright",
+      inset = c(-0.38, 0),
+      legend = solver_labels[sweep_solvers],
+      col = line_cols,
+      pch = 19,
+      lwd = 2,
+      bty = "n",
+      cex = 0.85,
+      xpd = TRUE
+    )
+  }
 )
-axis(1, at = sort(unique(sweep_res$d)))
-for (solver_idx in seq_along(sweep_solvers)) {
-  solver_res <- sweep_res[sweep_res$solver == sweep_solvers[solver_idx], ]
-  solver_res <- solver_res[order(solver_res$d), ]
-  lines(
-    solver_res$d,
-    solver_res$median_ms,
-    type = "b",
-    pch = 19,
-    col = line_cols[solver_idx],
-    lwd = 2
-  )
-}
-par(xpd = TRUE)
-legend(
-  "topright",
-  inset = c(-0.38, 0),
-  legend = solver_labels[sweep_solvers],
-  col = line_cols,
-  pch = 19,
-  lwd = 2,
-  bty = "n",
-  cex = 0.85
-)
-par(old_par)
 ```
 
 ### Memory
@@ -345,7 +377,7 @@ included, so the figures understate the true footprint of HiGHS, Gurobi,
 MOSEK, and COPT.
 
 ```{r memory-table}
-knitr::kable(memory_mb, digits = 1L, format.args = list(big.mark = ","))
+render_kable(memory_mb, digits = 1L, format.args = list(big.mark = ","))
 ```
 
 MEMORY_PROSE
@@ -368,21 +400,30 @@ shows estimation accuracy. All three are measured at the smallest $\lambda$
 on the grid.
 
 ```{r quality-table}
-ref_solver <- ifelse(res$reference == "CVXR", "CVXR_ECOS", "highs_native")
-ref_l1 <- res$l1_norm[match(
-  paste(res$case, ref_solver),
-  paste(res$case, res$solver)
+ref_solver <- ifelse(
+  bench_tbl$reference == "CVXR",
+  "CVXR_ECOS",
+  "highs_native"
+)
+ref_l1 <- bench_tbl$l1_norm[match(
+  paste(bench_tbl$case, ref_solver),
+  paste(bench_tbl$case, bench_tbl$solver)
 )]
-res$l1_gap_pct <- 100 * (res$l1_norm / ref_l1 - 1)
+bench_tbl$l1_gap_pct <- 100 * (bench_tbl$l1_norm / ref_l1 - 1)
 quality_tbl <- data.frame(
-  solver = solver_labels[levels(res$solver)],
-  max_viol = tapply(res$max_viol, res$solver, max),
-  l1_gap = tapply(res$l1_gap_pct, res$solver, function(x) {
+  solver = solver_labels[levels(bench_tbl$solver)],
+  max_viol = tapply(bench_tbl$max_viol, bench_tbl$solver, max),
+  l1_gap = tapply(bench_tbl$l1_gap_pct, bench_tbl$solver, function(x) {
     return(max(abs(x)))
   }),
-  frob_true = tapply(res$frob_vs_true, res$solver, median, na.rm = TRUE)
+  frob_true = tapply(
+    bench_tbl$frob_vs_true,
+    bench_tbl$solver,
+    median,
+    na.rm = TRUE
+  )
 )
-knitr::kable(
+render_kable(
   quality_tbl,
   col.names = c(
     "Solver",
@@ -408,10 +449,10 @@ location is
 
 ```{r reproduce, eval = FALSE}
 #| code-fold: false
-system.file("benchmarks", "benchmark_CLIME.R", package = "fastclime")
+system.file("benchmarks", "benchmark_CLIME.R", package = "fclime")
 ```
 
-Run it from the root of a `fastclime` source checkout so the results are
+Run it from the root of a `fclime` source checkout so the results are
 written to `inst/extdata/benchmark_CLIME.rds`:
 
 ```bash
