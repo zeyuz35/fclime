@@ -268,7 +268,7 @@ static int fc_pack_raw_paths(fc_col_path_t *paths, int m0, int symmetrize,
     return n_protect;
 }
 
-/* Preconditions (enforced by R/fastclime.R):
+/* Preconditions (enforced by R/fclime.R):
  * SigmaInput_ is a finite d x d numeric matrix (d >= 1), lambdamin_ >= 0,
  * nlambda_ >= 1, compute_sparsity_ is scalar logical, nthreads_ >= 1,
  * lambda_grid_ is R_NilValue or decreasing nonnegative finite numeric vector,

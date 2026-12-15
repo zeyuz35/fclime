@@ -2,19 +2,19 @@
 
 ## Key Functions
 
-- `fastclime()` — main solver, auto-detects data vs covariance matrix by symmetry
-- `fastclime.selector()` — selects solution path for given lambda
+- `fclime()` — main solver, auto-detects data vs covariance matrix by symmetry
+- `fclime.selector()` — selects solution path for given lambda
 - `dantzig()`, `dantzig.generator()`, `dantzig.selector()` — Dantzig selector
 - `fastlp()`, `paralp()` — LP solvers
-- `fastclime.generator()` — synthetic data, supports `graph` param: "random", "band", "cluster", "hub"
+- `fclime.generator()` — synthetic data, supports `graph` param: "random", "band", "cluster", "hub"
 
 ## Conventions
 
 - Use roxygen2 for documentation
 - Export only via NAMESPACE (roxygen handles this)
-- S3 methods: `print`/`plot`/`coef` for `fastclime`, `fastclime.BK17`, `fastclime.ZKL15`; `plot` for `fastclime.selector`; `print` for `fastclime_state` and `dantzig.generator`; `print`/`plot` for `fastclime.generator`; `print`/`coef` for `dantzig`
-- Matrix input: `fastclime()` accepts n×d data matrix OR d×d covariance matrix
-- `fastclime.selector(object, lambda, adj = TRUE)` and `dantzig.selector(object, lambda)` take their model objects directly
+- S3 methods: `print`/`plot`/`coef` for `fclime`, `fclime.BK17`, `fclime.ZKL15`; `plot` for `fclime.selector`; `print` for `fclime_state` and `dantzig.generator`; `print`/`plot` for `fclime.generator`; `print`/`coef` for `dantzig`
+- Matrix input: `fclime()` accepts n×d data matrix OR d×d covariance matrix
+- `fclime.selector(object, lambda, adj = TRUE)` and `dantzig.selector(object, lambda)` take their model objects directly
 
 ## Gotchas
 

@@ -46,11 +46,11 @@ static void fc_path_handle_finalizer(SEXP ptr) {
 
 static fc_path_handle_t *fc_get_handle_or_error(SEXP ptr) {
     if (TYPEOF(ptr) != EXTPTRSXP) {
-        Rf_error("fastclime state handle is invalid");
+        Rf_error("fclime state handle is invalid");
     }
     fc_path_handle_t *h = (fc_path_handle_t *)R_ExternalPtrAddr(ptr);
     if (h == NULL) {
-        Rf_error("fastclime state handle is invalid or has been freed");
+        Rf_error("fclime state handle is invalid or has been freed");
     }
     return h;
 }
@@ -159,7 +159,7 @@ SEXP C_parametric_init(SEXP SigmaInput_, SEXP max_steps_, SEXP nthreads_,
     h->guards.stall_eps = Rf_asReal(stall_eps_);
 
     SEXP s_ptr =
-        PROTECT(R_MakeExternalPtr(h, Rf_install("fastclime_state"), R_NilValue));
+        PROTECT(R_MakeExternalPtr(h, Rf_install("fclime_state"), R_NilValue));
     n_protect++;
     R_RegisterCFinalizerEx(s_ptr, fc_path_handle_finalizer, TRUE);
 
@@ -188,7 +188,7 @@ SEXP C_parametric_step(SEXP handle_ptr_, SEXP target_lambda_, SEXP symmetrize_,
 
     if (target_lambda > h->last_target_lambda) {
         Rf_error("target_lambda (%.6g) must be non-increasing across "
-                 "successive fastclime_step() calls (previous %.6g)",
+                 "successive fclime_step() calls (previous %.6g)",
                  target_lambda, h->last_target_lambda);
     }
 

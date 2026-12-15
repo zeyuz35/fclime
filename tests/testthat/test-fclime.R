@@ -26,7 +26,7 @@ test_that("generators satisfy topology, inverse, support, and noiseless laws", {
   expect_length(dantzig_int$pos, 4L)
 
   # Band topology: bandwidth g == 2, precision-covariance inverse, support.
-  band_obj <- fastclime.generator(n = 40, d = 8, graph = "band", g = 2)
+  band_obj <- fclime.generator(n = 40, d = 8, graph = "band", g = 2)
   idx <- seq_len(8L)
   dist_mat <- abs(outer(idx, idx, "-"))
   expected_band <- ifelse(dist_mat >= 1L & dist_mat <= 2L, 1, 0)
@@ -43,7 +43,7 @@ test_that("generators satisfy topology, inverse, support, and noiseless laws", {
   expect_equal(abs(omega_offdiag) > 1e-10, expected_band == 1)
 
   # Hub topology: 2 equal 4-node stars rooted at nodes 1 and 5.
-  hub_obj <- fastclime.generator(n = 40, d = 8, graph = "hub", g = 2)
+  hub_obj <- fclime.generator(n = 40, d = 8, graph = "hub", g = 2)
   expected_hub <- matrix(0, 8, 8)
   expected_hub[1, 2:4] <- 1
   expected_hub[2:4, 1] <- 1
@@ -52,13 +52,13 @@ test_that("generators satisfy topology, inverse, support, and noiseless laws", {
   expect_equal(hub_obj$theta, Matrix(expected_hub, sparse = TRUE))
 
   # Cluster topology: zero cross-block edges between clusters 1:4 and 5:8.
-  cluster_obj <- fastclime.generator(n = 40, d = 8, graph = "cluster", g = 2)
+  cluster_obj <- fclime.generator(n = 40, d = 8, graph = "cluster", g = 2)
   expect_equal(sum(abs(cluster_obj$theta[1:4, 5:8])), 0)
   expect_gt(sum(cluster_obj$theta[1:4, 1:4]), 0)
   expect_gt(sum(cluster_obj$theta[5:8, 5:8]), 0)
 
   # Random topology: symmetric zero-diagonal graph with interior sparsity.
-  random_obj <- fastclime.generator(
+  random_obj <- fclime.generator(
     n = 40,
     d = 12,
     graph = "random",
@@ -151,9 +151,9 @@ test_that("dantzig and dantzig.selector satisfy LP feasibility", {
   expect_lte(max(abs(resid_hd)), dantzig_hd$lambdalist[last_idx] + 1e-4)
 })
 
-test_that("fastclime recovers 2x2 coupled CLIME path and negative edges", {
+test_that("fclime recovers 2x2 coupled CLIME path and negative edges", {
   Sigma <- matrix(c(1, 0.5, 0.5, 1), nrow = 2)
-  fastclime_obj <- fastclime(
+  fclime_obj <- fclime(
     Sigma,
     lambda_grid = "pivot",
     lambda_min = 0,
@@ -161,92 +161,92 @@ test_that("fastclime recovers 2x2 coupled CLIME path and negative edges", {
   )
 
   # Closed-form breakpoints 1, 1/3, 0 with vertices 0, diag(2/3), Sigma^-1.
-  expect_equal(fastclime_obj$nlambda, 3L)
+  expect_equal(fclime_obj$nlambda, 3L)
   expect_equal(
-    fastclime_obj$lambdamtx,
+    fclime_obj$lambdamtx,
     matrix(rep(c(1, 1 / 3, 0), 2), nrow = 3, ncol = 2),
     tolerance = 1e-6
   )
-  expect_equal(fastclime_obj$icovlist[[1]], matrix(0, 2, 2), tolerance = 1e-6)
-  expect_equal(fastclime_obj$icovlist[[2]], diag(2 / 3, 2), tolerance = 1e-6)
+  expect_equal(fclime_obj$icovlist[[1]], matrix(0, 2, 2), tolerance = 1e-6)
+  expect_equal(fclime_obj$icovlist[[2]], diag(2 / 3, 2), tolerance = 1e-6)
   expected_inv <- matrix(c(4 / 3, -2 / 3, -2 / 3, 4 / 3), nrow = 2)
-  expect_equal(fastclime_obj$icovlist[[3]], expected_inv, tolerance = 1e-6)
-  expect_equal(fastclime_obj$sparsity, c(0, 0, 1), tolerance = 1e-12)
+  expect_equal(fclime_obj$icovlist[[3]], expected_inv, tolerance = 1e-6)
+  expect_equal(fclime_obj$sparsity, c(0, 0, 1), tolerance = 1e-12)
 
   # Negative off-diagonals (-2/3) must appear in selector adj and sparsity.
-  fastclime_selector_obj <- fastclime.selector(fastclime_obj, lambda = 0.2)
-  expect_equal(fastclime_selector_obj$icov, expected_inv, tolerance = 1e-6)
+  fclime_selector_obj <- fclime.selector(fclime_obj, lambda = 0.2)
+  expect_equal(fclime_selector_obj$icov, expected_inv, tolerance = 1e-6)
   expect_equal(
-    fastclime_selector_obj$adj,
+    fclime_selector_obj$adj,
     Matrix(matrix(c(0, 1, 1, 0), nrow = 2), sparse = TRUE)
   )
-  expect_equal(fastclime_selector_obj$sparsity, 1, tolerance = 1e-12)
+  expect_equal(fclime_selector_obj$sparsity, 1, tolerance = 1e-12)
 })
 
-test_that("fastclime satisfies path-wide CLIME feasibility", {
+test_that("fclime satisfies path-wide CLIME feasibility", {
   withr::local_seed(27935248)
-  sim_obj <- fastclime.generator(n = 100, d = 20)
+  sim_obj <- fclime.generator(n = 100, d = 20)
 
-  fastclime_obj <- fastclime(
+  fclime_obj <- fclime(
     sim_obj$data,
     lambda_grid = "pivot",
     lambda_min = 0.1
   )
-  expect_equal(sum(abs(fastclime_obj$icovlist[[1]])), 0)
+  expect_equal(sum(abs(fclime_obj$icovlist[[1]])), 0)
 
   # Active steps satisfy ||Sigma_hat Omega_.j - e_j||_inf <= lambda per column.
-  sigma_hat <- fastclime_obj$sigmahat
+  sigma_hat <- fclime_obj$sigmahat
   ident_mat <- diag(ncol(sigma_hat))
   max_excess <- max(vapply(
-    seq_len(fastclime_obj$nlambda),
+    seq_len(fclime_obj$nlambda),
     function(step_idx) {
-      icov_step <- fastclime_obj$icovlist[[step_idx]]
-      active_cols <- fastclime_obj$lambdamtx[step_idx, ] > 0
+      icov_step <- fclime_obj$icovlist[[step_idx]]
+      active_cols <- fclime_obj$lambdamtx[step_idx, ] > 0
       if (!any(active_cols)) {
         return(0)
       }
       resid_mat <- abs(sigma_hat %*% icov_step - ident_mat)
       col_max <- apply(resid_mat[, active_cols, drop = FALSE], 2, max)
-      return(max(col_max - fastclime_obj$lambdamtx[step_idx, active_cols]))
+      return(max(col_max - fclime_obj$lambdamtx[step_idx, active_cols]))
     },
     numeric(1L)
   ))
   expect_lte(max_excess, 1e-3)
-  expect_gt(fastclime_obj$sparsity[fastclime_obj$nlambda], 0)
+  expect_gt(fclime_obj$sparsity[fclime_obj$nlambda], 0)
 
-  fastclime_selector_obj <- fastclime.selector(fastclime_obj, 0.2)
+  fclime_selector_obj <- fclime.selector(fclime_obj, 0.2)
   expect_equal(
-    fastclime_selector_obj$icov,
-    t(fastclime_selector_obj$icov),
+    fclime_selector_obj$icov,
+    t(fclime_selector_obj$icov),
     tolerance = 1e-12
   )
-  expect_true(all(diag(fastclime_selector_obj$icov) > 0))
+  expect_true(all(diag(fclime_selector_obj$icov) > 0))
 
   # High-dimensional rank-deficient regime (n < d).
-  sim_hd <- fastclime.generator(n = 25, d = 40)
-  fastclime_hd <- fastclime(
+  sim_hd <- fclime.generator(n = 25, d = 40)
+  fclime_hd <- fclime(
     sim_hd$data,
     lambda_grid = "pivot",
     lambda_min = 0.2,
     max_steps = 40L,
     max_nnz_per_col = NULL
   )
-  sigma_hd <- fastclime_hd$sigmahat
+  sigma_hd <- fclime_hd$sigmahat
   ident_hd <- diag(ncol(sigma_hd))
-  last_step <- fastclime_hd$nlambda
-  active_hd <- fastclime_hd$lambdamtx[last_step, ] > 0
+  last_step <- fclime_hd$nlambda
+  active_hd <- fclime_hd$lambdamtx[last_step, ] > 0
   expect_gt(last_step, 1L)
   expect_true(any(active_hd))
-  expect_gt(sum(abs(fastclime_hd$icovlist[[last_step]])), 0)
-  resid_hd <- abs(sigma_hd %*% fastclime_hd$icovlist[[last_step]] - ident_hd)
+  expect_gt(sum(abs(fclime_hd$icovlist[[last_step]])), 0)
+  resid_hd <- abs(sigma_hd %*% fclime_hd$icovlist[[last_step]] - ident_hd)
   col_max_hd <- apply(resid_hd[, active_hd, drop = FALSE], 2, max)
   expect_lte(
-    max(col_max_hd - fastclime_hd$lambdamtx[last_step, active_hd]),
+    max(col_max_hd - fclime_hd$lambdamtx[last_step, active_hd]),
     1e-3
   )
 })
 
-test_that("fastclime.selector picks columns, symmetrizes, and builds adj", {
+test_that("fclime.selector picks columns, symmetrizes, and builds adj", {
   # Columns cross lambda = 0.25 at rows 1, 2, and 3 respectively.
   lambdamtx <- matrix(
     c(
@@ -266,13 +266,13 @@ test_that("fastclime.selector picks columns, symmetrizes, and builds adj", {
   step1 <- matrix(c(1.0, 0.8, -0.5, 0, 0, 0, 0, 0, 0), nrow = 3)
   step2 <- matrix(c(0, 0, 0, -0.3, 2.0, 0.4, 0, 0, 0), nrow = 3)
   step3 <- matrix(c(0, 0, 0, 0, 0, 0, 0.5, 1e-6, 3.0), nrow = 3)
-  mock_fastclime_obj <- structure(
+  mock_fclime_obj <- structure(
     list(lambdamtx = lambdamtx, icovlist = list(step1, step2, step3)),
-    class = "fastclime"
+    class = "fclime"
   )
 
-  fastclime_selector_obj <- fastclime.selector(
-    mock_fastclime_obj,
+  fclime_selector_obj <- fclime.selector(
+    mock_fclime_obj,
     lambda = 0.25
   )
 
@@ -295,15 +295,15 @@ test_that("fastclime.selector picks columns, symmetrizes, and builds adj", {
     ),
     nrow = 3
   )
-  expect_equal(fastclime_selector_obj$icov, expected_icov, tolerance = 1e-12)
+  expect_equal(fclime_selector_obj$icov, expected_icov, tolerance = 1e-12)
 
   # Entry (2,3) is 1e-6 <= 1e-5 so 4 of 6 off-diagonals are active in adj.
   expected_adj <- Matrix(
     matrix(c(0, 1, 1, 1, 0, 0, 1, 0, 0), nrow = 3),
     sparse = TRUE
   )
-  expect_equal(fastclime_selector_obj$adj, expected_adj)
-  expect_equal(fastclime_selector_obj$sparsity, 4 / 6, tolerance = 1e-12)
+  expect_equal(fclime_selector_obj$adj, expected_adj)
+  expect_equal(fclime_selector_obj$sparsity, 4 / 6, tolerance = 1e-12)
 })
 
 test_that("fastlp recovers exact vertex and detects infeasible/unbounded LPs", {

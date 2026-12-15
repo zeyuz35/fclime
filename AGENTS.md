@@ -1,6 +1,6 @@
-# fastclime
+# fclime
 
-R package for sparse precision matrix estimation via parametric simplex method.
+R package (fork/overhaul of `fastclime`) for sparse precision matrix estimation via parametric simplex method.
 
 ## Verification Protocol
 
@@ -8,7 +8,7 @@ R package for sparse precision matrix estimation via parametric simplex method.
 
 - Vanilla CLIME: `tests/testthat/setup.R`
 
-The fastclime C implementation must produce results consistent with CVXR.
+The fclime C implementation must produce results consistent with CVXR.
 
 **Running tests:**
 
@@ -21,7 +21,7 @@ devtools::test(filter = "CVXR")      # Vanilla ground truth tests
 - Frobenius relative error < 0.15 (15%)
 - Correlation > 0.95
 
-If fastclime diverges significantly, the C code has a bug.
+If fclime diverges significantly, the C code has a bug.
 
 ---
 
@@ -66,11 +66,13 @@ devtools::test()
 
 ## Core Functions
 
-- `fastclime(x, lambda.min, nlambda, sparsity, nthreads)` — main solver
-- `fastclime.selector(lambdamtx, icovlist, lambda, adaj)` — solution path selector
-- `dantzig(X0, y, lambda, nlambda)` — Dantzig selector
-- `fastlp(c, A, b)` — generic LP solver
-- `paralp(c, A, b, c_bar, b_bar)` — parametric LP solver
+- `fclime(x, ...)` — main solver
+- `fclime_init(x, ...)` / `fclime_step(state, ...)` / `fclime_free(state)` — incremental stepper
+- `fclime.BK17(X, ...)` / `fclime.ZKL15(X, ...)` — design-constrained CLIME variants
+- `fclime.selector(object, lambda, adj = TRUE)` — solution path selector
+- `dantzig(X, y, lambda, nlambda)` — Dantzig selector
+- `fastlp(obj, mat, rhs)` — generic LP solver
+- `paralp(obj, mat, rhs, obj_bar, rhs_bar)` — parametric LP solver
 
 ## Key Test Tolerances
 

@@ -68,133 +68,133 @@ test_that("fastlp and paralp validate finiteness, dimensions, and signs", {
   )
 })
 
-test_that("fastclime, selectors, and variants validate inputs and warn", {
+test_that("fclime, selectors, and variants validate inputs and warn", {
   Sigma <- diag(4)
   Sigma_na <- Sigma
   Sigma_na[1, 1] <- NA
 
-  expect_error(fastclime(Sigma_na), "Assertion on 'x' failed")
+  expect_error(fclime(Sigma_na), "Assertion on 'x' failed")
   expect_error(
-    fastclime(Sigma, sparsity = NA),
+    fclime(Sigma, sparsity = NA),
     "Assertion on 'sparsity' failed"
   )
-  expect_error(fastclime(Sigma, nthreads = 0), "Assertion on 'nthreads' failed")
+  expect_error(fclime(Sigma, nthreads = 0), "Assertion on 'nthreads' failed")
   expect_error(
-    fastclime(Sigma, nthreads = 1.5),
+    fclime(Sigma, nthreads = 1.5),
     "Assertion on 'nthreads' failed"
   )
   expect_error(
-    fastclime(Sigma, lambda_grid = c(0.1, 0.5)),
+    fclime(Sigma, lambda_grid = c(0.1, 0.5)),
     'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
   )
   expect_error(
-    fastclime(Sigma, lambda_grid = c(0.5, -0.1)),
+    fclime(Sigma, lambda_grid = c(0.5, -0.1)),
     'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
   )
   expect_error(
-    fastclime(Sigma, lambda_grid = "invalid"),
+    fclime(Sigma, lambda_grid = "invalid"),
     'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
   )
   expect_error(
-    fastclime(Sigma, lambda_grid = NULL),
+    fclime(Sigma, lambda_grid = NULL),
     'lambda_grid must be "auto", "pivot", or a decreasing numeric vector'
   )
   expect_error(
-    fastclime(Sigma, max_steps = 0),
+    fclime(Sigma, max_steps = 0),
     "Assertion on 'max_steps' failed"
   )
   expect_error(
-    fastclime(Sigma, symmetrize = NA),
+    fclime(Sigma, symmetrize = NA),
     "Assertion on 'symmetrize' failed"
   )
   expect_error(
-    fastclime(Sigma, shared_floor = NA),
+    fclime(Sigma, shared_floor = NA),
     "Assertion on 'shared_floor' failed"
   )
   expect_error(
-    fastclime(Sigma, max_nnz_per_col = 0),
+    fclime(Sigma, max_nnz_per_col = 0),
     'max_nnz_per_col must be "auto", NULL, or a single positive integer'
   )
   expect_error(
-    fastclime(Sigma, stall_max = -1),
+    fclime(Sigma, stall_max = -1),
     "Assertion on 'stall_max' failed"
   )
   expect_error(
-    fastclime(Sigma, stall_eps = -1e-6),
+    fclime(Sigma, stall_eps = -1e-6),
     "Assertion on 'stall_eps' failed"
   )
-  expect_error(fastclime(Sigma, verbose = NA), "Assertion on 'verbose' failed")
+  expect_error(fclime(Sigma, verbose = NA), "Assertion on 'verbose' failed")
 
   # Ignored path arguments warn explicitly instead of failing silently.
   expect_warning(
-    fastclime(Sigma, lambda_grid = "pivot", nlambda = 10L),
+    fclime(Sigma, lambda_grid = "pivot", nlambda = 10L),
     "nlambda is ignored"
   )
   expect_warning(
-    fastclime(Sigma, lambda_grid = c(0.5, 0.2), nlambda = 10L),
+    fclime(Sigma, lambda_grid = c(0.5, 0.2), nlambda = 10L),
     "nlambda is ignored"
   )
   expect_warning(
-    fastclime(Sigma, lambda_grid = c(0.5, 0.2), lambda_min = 0.1),
+    fclime(Sigma, lambda_grid = c(0.5, 0.2), lambda_min = 0.1),
     "lambda_min is ignored"
   )
 
   # Default solvers are silent; verbose = TRUE emits completion messages.
-  expect_no_message(fastclime(Sigma, nlambda = 5L))
-  expect_message(fastclime(Sigma, nlambda = 5L, verbose = TRUE), "Done!")
+  expect_no_message(fclime(Sigma, nlambda = 5L))
+  expect_message(fclime(Sigma, nlambda = 5L, verbose = TRUE), "Done!")
 
   expect_error(
-    fastclime_init(Sigma, max_steps = 0),
+    fclime_init(Sigma, max_steps = 0),
     "Assertion on 'max_steps' failed"
   )
   expect_error(
-    fastclime_step(list(), 0.2),
+    fclime_step(list(), 0.2),
     "Assertion on 'state' failed"
   )
-  state_val <- fastclime_init(Sigma)
+  state_val <- fclime_init(Sigma)
   expect_error(
-    fastclime_step(state_val, -0.1),
+    fclime_step(state_val, -0.1),
     "Assertion on 'target_lambda' failed"
   )
   expect_error(
-    fastclime_step(state_val, 0.2, nthreads = 0),
+    fclime_step(state_val, 0.2, nthreads = 0),
     "Assertion on 'nthreads' failed"
   )
-  fastclime_free(state_val)
+  fclime_free(state_val)
   expect_error(
-    fastclime_free(list()),
+    fclime_free(list()),
     "Assertion on 'state' failed"
   )
 
   expect_error(
-    fastclime.selector(list(), 0.2),
+    fclime.selector(list(), 0.2),
     "Assertion on 'object' failed"
   )
-  mock_fastclime_obj <- structure(
+  mock_fclime_obj <- structure(
     list(lambdamtx = matrix(0.5, nrow = 1, ncol = 2), icovlist = list(diag(2))),
-    class = "fastclime"
+    class = "fclime"
   )
   expect_error(
-    fastclime.selector(mock_fastclime_obj, 0.2, adj = NA),
+    fclime.selector(mock_fclime_obj, 0.2, adj = NA),
     "Assertion on 'adj' failed"
   )
 
   # BK17 and ZKL15 validate lambda vectors and nthreads.
   X_small <- diag(4)
   expect_error(
-    fastclime.BK17(X_small, lambda_1 = -0.1, lambda_2 = 2),
+    fclime.BK17(X_small, lambda_1 = -0.1, lambda_2 = 2),
     "Assertion on 'lambda_1' failed"
   )
   expect_error(
-    fastclime.BK17(X_small, lambda_1 = c(0.1, 0.2), lambda_2 = 2),
+    fclime.BK17(X_small, lambda_1 = c(0.1, 0.2), lambda_2 = 2),
     "lambda_1 must be NULL, a scalar, or a numeric vector of length 4"
   )
   expect_error(
-    fastclime.BK17(X_small, lambda_1 = 0.1, lambda_2 = 2, nthreads = 0),
+    fclime.BK17(X_small, lambda_1 = 0.1, lambda_2 = 2, nthreads = 0),
     "Assertion on 'nthreads' failed"
   )
   expect_error(
-    fastclime.ZKL15(X_small, lambda_1 = 0.1, lambda_2 = 2, lambda_3 = c(1, 2)),
+    fclime.ZKL15(X_small, lambda_1 = 0.1, lambda_2 = 2, lambda_3 = c(1, 2)),
     "lambda_3 must be NULL, a scalar, or a numeric vector of length 4"
   )
 })

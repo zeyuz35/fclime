@@ -1,6 +1,30 @@
-#' @title Dantzig Generator
-#' @description Generates sparse linear regression data for testing the Dantzig
-#'   selector
+#' Generate synthetic sparse linear regression data for the Dantzig selector
+#'
+#' Simulates \eqn{y = X_0 \beta_0 + \varepsilon} with i.i.d.
+#' \eqn{\mathcal{N}(0, 1)} design entries, Gaussian noise
+#' \eqn{\varepsilon \sim \mathcal{N}_n(0, \sigma_0^2 I_n)}, and a sparse
+#' coefficient vector \eqn{\beta_0} whose active entries are drawn with
+#' replacement and assigned \eqn{\pm(1 + Z)}, \eqn{Z \sim \mathcal{N}(0, 1)}.
+#'
+#' @param n Positive integer sample size (default `50`).
+#' @param d Positive integer predictor dimension (default `100`).
+#' @param sparsity Nonnegative finite scalar: proportion `floor(d * sparsity)`
+#'   when `< 1`, or draw count when `>= 1` (default `0.1`).
+#' @param sigma0 Nonnegative finite noise standard deviation (default `1`).
+#'
+#' @return Object of S3 class `"dantzig.generator"`:
+#' \item{X0}{Numeric \eqn{n \times d} design matrix.}
+#' \item{y}{Numeric \eqn{n \times 1} response matrix.}
+#' \item{BETA0}{Length-`d` numeric true coefficient vector (at most `s`
+#'   nonzeros).}
+#' \item{s}{Numeric active-draw count.}
+#' \item{pos}{Numeric vector of drawn indices (may contain repeats).}
+#'
+#' @seealso [dantzig()], [dantzig.selector()], [print.dantzig.generator()]
+#' @examples
+#' set.seed(123)
+#' sim_obj <- dantzig.generator(n = 50, d = 30, sparsity = 0.1)
+#' print(sim_obj)
 #' @export
 dantzig.generator <- function(n = 50, d = 100, sparsity = 0.1, sigma0 = 1) {
   assert_int(n, lower = 1L)
@@ -32,9 +56,13 @@ dantzig.generator <- function(n = 50, d = 100, sparsity = 0.1, sigma0 = 1) {
 
 #' Print a dantzig.generator object
 #'
-#' @param x A \code{"dantzig.generator"} object.
+#' Displays the sample size, predictor dimension, and active-draw sparsity of
+#' a `"dantzig.generator"` object.
+#'
+#' @param x A `"dantzig.generator"` object returned by [dantzig.generator()].
 #' @param ... Unused additional arguments.
-#' @return Invisibly returns \code{x}.
+#' @return Invisibly returns `x`.
+#' @seealso [dantzig.generator()], [dantzig()]
 #' @method print dantzig.generator
 #' @export
 print.dantzig.generator <- function(x, ...) {

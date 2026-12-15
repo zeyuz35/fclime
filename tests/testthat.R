@@ -1,4 +1,4 @@
 library(testthat)
-library(fastclime)
+library(fclime)
 
-test_check("fastclime")
+test_check("fclime")

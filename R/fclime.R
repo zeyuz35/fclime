@@ -1,14 +1,15 @@
-#' Validate and prepare data or covariance input for CLIME solvers
+#' Prepare data or covariance input for CLIME solvers
 #'
-#' Validates matrix or data frame input and converts a raw data matrix into its
-#' centered maximum-likelihood sample covariance matrix.
+#' Validates a numeric matrix or data frame and converts raw data into its
+#' centered MLE covariance \eqn{\hat{\Sigma} = (1 - 1/n)\,\mathrm{Cov}(x)}.
+#' Symmetric inputs are used directly as covariance matrices.
 #'
-#' @param x Numeric matrix or data frame (`n x d` data or symmetric `d x d`
-#'   covariance matrix).
+#' @param x Finite numeric matrix or data frame (`nrow >= 2`, `ncol >= 1`),
+#'   either \eqn{n \times d} data or symmetric \eqn{d \times d} covariance.
 #'
-#' @return A list with `sigma_input`, `cov_input` (`TRUE` for covariance input,
-#'   `FALSE` for data input), `n` (observation count or `NA_integer_` for
-#'   covariance input), and `d` (dimension).
+#' @return List with `sigma_input` (symmetric \eqn{d \times d} numeric matrix),
+#'   `cov_input` (logical), `n` (integer sample size or `NA_integer_`), and `d`
+#'   (integer dimension).
 #' @keywords internal
 prepare_CLIME_input <- function(x) {
   input_mat <- if (is.data.frame(x)) data.matrix(x) else x
@@ -39,17 +40,16 @@ prepare_CLIME_input <- function(x) {
   ))
 }
 
-#' Compute the closed-form off-diagonal CLIME activation threshold
+#' Compute the off-diagonal CLIME activation threshold
 #'
 #' Computes \eqn{\lambda_{\max} = \max_j \rho_j / (1 + \rho_j)} where
 #' \eqn{\rho_j = \max_{i \ne j} |\hat{\Sigma}_{ij}| / \hat{\Sigma}_{jj}} when
-#' \eqn{\max_j \rho_j \le 1} (e.g., correlation or diagonally maximal
-#' covariance matrices). Returns `1.0` when \eqn{\max_j \rho_j > 1} (an
-#' off-diagonal entry activates immediately below `1.0`) or when the matrix is
-#' diagonal or 1x1. For any \eqn{\lambda \ge \lambda_{\max}}, the CLIME
-#' solution has zero off-diagonal entries.
+#' \eqn{\max_j \rho_j \le 1}, returning `1.0` otherwise (or when diagonal,
+#' non-positive on the diagonal, or \eqn{1 \times 1}). Solutions are purely
+#' diagonal for all \eqn{\lambda \ge \lambda_{\max}}.
 #'
-#' @param sigma_mat Symmetric `d x d` covariance matrix.
+#' @param sigma_mat Finite symmetric \eqn{d \times d} numeric covariance matrix
+#'   (\eqn{d \ge 1}).
 #'
 #' @return Scalar numeric in `(0, 1]`.
 #' @keywords internal
@@ -75,16 +75,26 @@ compute_CLIME_lambda_max <- function(sigma_mat) {
 
 #' Build an automatic log-spaced regularization grid for CLIME
 #'
-#' Computes a decreasing grid of length `nlambda` from `lambda_max` down to
-#' `lambda_min` (or a data-aware floor when `lambda_min` is `NULL`).
+#' Builds a decreasing grid of length `nlambda` from
+#' [compute_CLIME_lambda_max()] down to `lambda_min` (or a data-aware floor
+#' when `lambda_min` is `NULL`).
 #'
-#' @param sigma_mat Symmetric `d x d` covariance matrix.
-#' @param cov_input Logical flag (`TRUE` for covariance input, `FALSE` for data
-#'   input).
-#' @param n_obs Observation count for data input, or `NA_integer_` for
-#'   covariance input.
-#' @param lambda_min `NULL` or nonnegative scalar floor.
-#' @param nlambda Positive integer grid length.
+#' @param sigma_mat Finite symmetric \eqn{d \times d} numeric covariance matrix.
+#' @param cov_input Scalar logical (`TRUE` for covariance input, `FALSE` for
+#'   data input).
+#' @param n_obs Positive integer sample size, or `NA_integer_` for covariance
+#'   input.
+#' @param lambda_min `NULL` or nonnegative finite numeric scalar floor.
+#' @param nlambda Positive integer grid length (`>= 1L`).
+#'
+#' @details
+#' When `lambda_min` is `NULL`, the floor is
+#' \eqn{\max(\min(0.5 \lambda_{\max}, \max(r \lambda_{\max}, c)), 10^{-4})}
+#' for data input (with \eqn{r = 0.2} if \eqn{n < d} else \eqn{0.05}, and
+#' \eqn{c = 0.25 \sqrt{\log(d) / n}} for \eqn{d > 1} or \eqn{0.05} for
+#' \eqn{d = 1}), and \eqn{\max(0.1 \lambda_{\max}, 10^{-4})} for covariance
+#' input. If `lambda_min == 0` and `nlambda > 1L`, `nlambda - 1L` positive
+#' log-spaced points are followed by `0`.
 #'
 #' @return Decreasing nonnegative numeric vector of length `nlambda`.
 #' @keywords internal
@@ -131,22 +141,23 @@ build_CLIME_auto_grid <- function(
 
 #' Validate shared parametric solver control arguments
 #'
-#' Checks scalar flags, thread count, and degeneracy guard parameters shared by
-#' \code{\link{fastclime}} and \code{\link{fastclime_init}}.
+#' Validates control parameters shared by [fclime()] and [fclime_init()],
+#' resolving `max_nnz_per_col` to an integer cap for C.
 #'
 #' @param nthreads Positive integer thread count.
-#' @param shared_floor Scalar logical flag.
+#' @param shared_floor Scalar logical enabling the cross-thread atomic floor.
 #' @param max_nnz_per_col `"auto"`, `NULL`, or positive integer per-column
 #'   nonzero cap.
-#' @param stall_max Nonnegative integer zero-progress pivot limit.
-#' @param stall_eps Nonnegative numeric zero-progress threshold.
-#' @param cov_input Logical flag (`TRUE` for covariance input, `FALSE` for data
-#'   input).
-#' @param n_obs Observation count for data input, or `NA_integer_` for
-#'   covariance input.
-#' @param n_dim Number of columns in input matrix.
+#' @param stall_max Nonnegative integer zero-progress pivot limit (`0L`
+#'   disables).
+#' @param stall_eps Nonnegative finite numeric stall threshold.
+#' @param cov_input Scalar logical (`TRUE` for covariance input).
+#' @param n_obs Positive integer sample size, or `NA_integer_` for covariance
+#'   input.
+#' @param n_dim Positive integer column count.
 #'
-#' @return Validated integer `max_nnz_per_col` (`0L` when disabled).
+#' @return Nonnegative integer cap (`0L` when disabled, `n_obs` for `"auto"`
+#'   with `n_obs < n_dim`).
 #' @keywords internal
 validate_CLIME_controls <- function(
   nthreads,
@@ -176,144 +187,110 @@ validate_CLIME_controls <- function(
   return(max_nnz_val)
 }
 
-#' The main solver for fastclime package
+#' Fast parametric simplex solver for CLIME precision matrix estimation
 #'
-#' A fast parametric simplex solver for constrained l1 minimization approach to
-#' sparse precision matrix estimation.
+#' Traces the CLIME (constrained \eqn{\ell_1} minimization) regularization path
+#' for sparse precision matrix estimation using the parametric simplex method.
 #'
-#' @param x Either an \code{n} by \code{d} data matrix or a \code{d} by \code{d}
-#'   sample covariance matrix. Symmetry is checked automatically to distinguish
-#'   the two (\code{n} is the sample size and \code{d} is the dimension).
-#' @param lambda_grid Path evaluation mode or explicit grid: \code{"auto"} (the
-#'   default) builds a log-spaced grid of length \code{nlambda} from the exact
-#'   off-diagonal activation threshold \eqn{\lambda_{\max}} down to
-#'   \code{lambda_min}; a decreasing nonnegative numeric vector evaluates at
-#'   those exact regularization values; \code{"pivot"} stores every raw simplex
-#'   breakpoint visited across columns.
-#' @param lambda_min Optional smallest value of lambda to explore when
-#'   \code{lambda_grid} is \code{"auto"} or \code{"pivot"}. Defaults to
-#'   \code{NULL}, which selects a data-aware floor scaled to the off-diagonal
-#'   activation threshold \eqn{\lambda_{\max}} and \eqn{\sqrt{\log d / n}} for
-#'   data matrices. Ignored with a warning when a numeric \code{lambda_grid} is
-#'   supplied.
-#' @param nlambda Number of grid points in \code{lambda_grid = "auto"} mode.
-#'   Defaults to \code{50L}. Ignored with a warning when \code{lambda_grid} is
-#'   \code{"pivot"} or an explicit numeric vector; use \code{max_steps} to cap
-#'   simplex pivots.
-#' @param max_steps Optional positive integer capping simplex pivots per column.
-#'   Defaults to \code{NULL}, which uses \code{max(500L, 10L * G)} in grid mode
-#'   (where \code{G = length(lambda_grid)}) and \code{500L} in \code{"pivot"}
+#' @param x Finite numeric matrix or data frame (`nrow >= 2`, `ncol >= 1`):
+#'   either an \eqn{n \times d} data matrix or a symmetric \eqn{d \times d}
+#'   covariance matrix (detected via `isSymmetric()`).
+#' @param lambda_grid `"auto"` (default) builds a log-spaced grid of length
+#'   `nlambda` from \eqn{\lambda_{\max}} down to `lambda_min`. A decreasing
+#'   nonnegative finite numeric vector evaluates those exact values. `"pivot"`
+#'   stores every raw simplex breakpoint visited across columns.
+#' @param lambda_min Optional nonnegative finite scalar floor for `"auto"` or
+#'   `"pivot"` mode. `NULL` (default) chooses a data-aware floor from
+#'   \eqn{\lambda_{\max}} and \eqn{\sqrt{\log(d) / n}} (or
+#'   \eqn{\max(0.1 \lambda_{\max}, 10^{-4})} for covariance input). Ignored
+#'   with a warning when a numeric `lambda_grid` is supplied.
+#' @param nlambda Positive integer grid length for `lambda_grid = "auto"`
+#'   (default `50L`). Ignored with a warning in `"pivot"` or explicit-grid
 #'   mode.
-#' @param sparsity Logical flag indicating whether to compute per-step
-#'   off-diagonal sparsity along the path. Defaults to \code{TRUE}. Set to
-#'   \code{FALSE} to omit \code{sparsity} (returned as \code{NULL}).
-#' @param symmetrize Logical flag controlling in-place Cai-Liu-Luo
-#'   min-magnitude symmetrization (with upper-triangle tie break, matching
-#'   \code{\link{fastclime.selector}}) inside C. Defaults to \code{TRUE} in
-#'   grid mode (\code{"auto"} or numeric \code{lambda_grid}) and \code{FALSE}
-#'   in \code{"pivot"} mode.
-#' @param shared_floor Logical flag enabling a cross-thread atomic floor. When
-#'   \code{TRUE} (the default), if any column terminates early at
-#'   \code{mu_clip} above the target floor (due to \code{max_steps},
-#'   \code{max_nnz_per_col}, \code{stall_max}, or infeasibility), the shared
-#'   floor is raised to \code{max(effective_floor, mu_clip)} so remaining
-#'   columns abort once \code{mu <= effective_floor}.
-#' @param max_nnz_per_col Per-column nonzero support cap (\code{|val| > 1e-5}):
-#'   \code{"auto"} (the default) caps at \code{nrow(x)} when \code{x} is a
-#'   rank-deficient data matrix (\code{n < d}) and disables the cap otherwise;
-#'   \code{NULL} disables the cap unconditionally; a positive integer enforces
-#'   an explicit limit.
-#' @param stall_max Nonnegative integer specifying the zero-progress pivot
-#'   limit \code{M}. A column terminates with status \code{"stall"} after
-#'   \code{M} consecutive pivots that fail to reduce its smallest achieved
-#'   \code{mu} by at least \code{stall_eps}. Defaults to \code{50L}. Set to
-#'   \code{0L} to disable.
-#' @param stall_eps Nonnegative numeric threshold for the zero-progress pivot
-#'   detector. Defaults to \code{1e-12}.
-#' @param nthreads Positive integer specifying the number of threads for
-#'   column-level parallelization in the C solver. Defaults to \code{1L} (serial
-#'   execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads
-#'   on Unix/macOS builds without OpenMP.
-#' @param verbose Logical flag controlling completion messages. Defaults to
-#'   \code{FALSE}.
+#' @param max_steps Positive integer pivot cap per column, or `NULL` (default:
+#'   `max(500L, 10L * length(lambda_grid))` in grid mode, `500L` in `"pivot"`
+#'   mode).
+#' @param sparsity Logical flag to compute per-step off-diagonal sparsity
+#'   (default `TRUE`). Set `FALSE` to return `sparsity = NULL`.
+#' @param symmetrize Logical flag for in-place Cai-Liu-Luo min-magnitude
+#'   symmetrization in C (upper-triangle tie break). Defaults to `TRUE` in grid
+#'   mode and `FALSE` in `"pivot"` mode.
+#' @param shared_floor Logical flag enabling a cross-thread atomic floor
+#'   (default `TRUE`). When any column stops early above the target floor,
+#'   remaining columns abort once `mu <= effective_floor`.
+#' @param max_nnz_per_col Per-column nonzero cap (`|val| > 1e-5`): `"auto"`
+#'   (default) caps at `nrow(x)` for rank-deficient data (`n < d`) and disables
+#'   otherwise, `NULL` disables unconditionally, or pass a positive integer.
+#' @param stall_max Nonnegative integer consecutive zero-progress pivot limit
+#'   (default `50L`, `0L` disables).
+#' @param stall_eps Nonnegative finite numeric progress threshold for the stall
+#'   detector (default `1e-12`).
+#' @param nthreads Positive integer thread count for column-level C
+#'   parallelization via OpenMP or pthreads (default `1L`).
+#' @param verbose Logical flag for completion messages (default `FALSE`).
 #'
 #' @details
-#' This program uses the parametric simplex linear programming method to solve
-#' the CLIME (Constrained \eqn{\ell_1} Minimization Sparse Precision Matrix
-#' Estimation) problem:
-#' \deqn{\min ||\Omega||_1 \quad \mathrm{subject\ to} \quad
-#'   ||\hat{\Sigma} \Omega - I||_\infty \le \lambda}
-#' where \eqn{\hat{\Sigma}} is the empirical covariance matrix and \eqn{\Omega}
-#' is the precision matrix. In default \code{lambda_grid = "auto"} mode, each
-#' column evaluates the exact LP optimum
+#' Given \eqn{\hat{\Sigma} = (1 - 1/n)\,\mathrm{Cov}(x)} (or a symmetric
+#' covariance input), CLIME solves
+#' \deqn{
+#'   \hat{\Omega} = \arg\min_{\Omega \in \mathbb{R}^{d \times d}}
+#'     \|\Omega\|_1
+#'   \quad \mathrm{subject\ to} \quad
+#'   \|\hat{\Sigma} \Omega - I_d\|_\infty \le \lambda,
+#' }
+#' decoupling into \eqn{d} column linear programs solved via the parametric
+#' simplex method. In grid mode, each column evaluates
 #' \eqn{x_B(\lambda_g) = b_B + \lambda_g \bar{b}_B} only when \eqn{\mu} crosses
-#' \eqn{\lambda_g}, bounding memory to \code{length(lambda_grid)} matrices and
-#' symmetrizing in-place in C. For incremental, zero-restart stepping across a
-#' regularization path (e.g., domain-specific cross-validation), see
-#' \code{\link{fastclime_init}} and \code{\link{fastclime_step}}. For
-#' fixed-tolerance CLIME variants with additional design constraints used in
-#' high-dimensional quantile regression inference, see
-#' \code{\link{fastclime.BK17}} (Bradic and Kolar, 2017) and
-#' \code{\link{fastclime.ZKL15}} (Zhao, Kolar and Liu, 2015).
+#' \eqn{\lambda_g}, bounding memory to `length(lambda_grid)` matrices.
 #'
-#' @return An object with S3 class \code{"fastclime"}:
-#' \item{cov_input}{Logical flag indicating whether the input was a covariance
+#' See [fclime_init()] and [fclime_step()] for incremental zero-restart
+#' stepping, and [fclime.BK17()] / [fclime.ZKL15()] for fixed-tolerance
+#' design-constrained CLIME variants.
+#'
+#' @return Object of S3 class `"fclime"`:
+#' \item{cov_input}{Logical indicating whether `x` was treated as a covariance
 #'   matrix.}
-#' \item{d}{Graph dimension.}
-#' \item{n}{Number of observations when \code{cov_input} is \code{FALSE}, or
-#'   \code{NA_integer_} when \code{cov_input} is \code{TRUE}.}
-#' \item{sigmahat}{Empirical \code{d} by \code{d} covariance matrix.}
-#' \item{nlambda}{Actual path length across all columns
-#'   (\code{length(lambda_grid)} in grid mode, or at most \code{max_steps} in
-#'   \code{"pivot"} mode).}
-#' \item{lambdamtx}{An \code{nlambda} by \code{d} matrix of regularization
-#'   parameters per column.}
-#' \item{icovlist}{An \code{nlambda}-element list of \code{d} by \code{d}
-#'   precision matrices along the path.}
-#' \item{sparsity}{Numeric vector of length \code{nlambda} giving
-#'   off-diagonal sparsity at each path step when \code{sparsity = TRUE}, or
-#'   \code{NULL} when \code{sparsity = FALSE}.}
-#' \item{lambda_grid}{The evaluated numeric grid vector in grid mode, or
-#'   \code{NULL} in \code{"pivot"} mode.}
-#' \item{min_lambda}{Numeric vector of length \code{d} giving the smallest
-#'   \code{mu} achieved by each column.}
-#' \item{status}{Character vector of length \code{d} reporting per-column
-#'   termination status (\code{"ok"}, \code{"max_steps"}, \code{"floor_abort"},
-#'   \code{"max_nnz"}, \code{"stall"}, or \code{"infeasible"}).}
-#' \item{effective_floor}{Scalar numeric giving the final shared floor across
-#'   columns.}
-#'
-#' @author
-#' Haotian Pang, Han Liu and Robert Vanderbei \cr
-#' Maintainer: Haotian Pang<hpang@princeton.edu>
+#' \item{d}{Integer dimension.}
+#' \item{n}{Integer sample size, or `NA_integer_` for covariance input.}
+#' \item{sigmahat}{Symmetric \eqn{d \times d} empirical covariance matrix.}
+#' \item{nlambda}{Integer path length.}
+#' \item{lambdamtx}{Numeric \eqn{\mathrm{nlambda} \times d} per-column
+#'   regularization matrix.}
+#' \item{icovlist}{Length-`nlambda` list of \eqn{d \times d} numeric precision
+#'   matrices.}
+#' \item{sparsity}{Length-`nlambda` numeric off-diagonal sparsity vector, or
+#'   `NULL` when `sparsity = FALSE`.}
+#' \item{lambda_grid}{Evaluated numeric grid vector, or `NULL` in `"pivot"`
+#'   mode.}
+#' \item{min_lambda}{Length-`d` numeric vector of smallest `mu` reached per
+#'   column.}
+#' \item{status}{Length-`d` character vector of per-column termination statuses
+#'   (`"ok"`, `"max_steps"`, `"floor_abort"`, `"max_nnz"`, `"stall"`, or
+#'   `"infeasible"`).}
+#' \item{effective_floor}{Scalar numeric final shared floor.}
 #'
 #' @references
 #' Cai, T., Liu, W., & Luo, X. (2011). A constrained \eqn{\ell_1} minimization
-#' approach to sparse precision matrix estimation. \emph{Journal of the American
-#' Statistical Association}, 106(494), 594-607. \cr
-#' Cai, T., and Liu, W. (2011). A Dantzig selector-type estimator for
-#' statistical estimation. \emph{Annals of Statistics}, 39(5). \cr
+#' approach to sparse precision matrix estimation. *Journal of the American
+#' Statistical Association*, 106(494), 594-607.
+#'
 #' Pang, H., Liu, H., & Vanderbei, R. (2014). The fastclime package for linear
-#' programming and large-scale precision matrix estimation in R. \emph{Journal
-#' of Machine Learning Research}, 15, 489-493.
+#' programming and large-scale precision matrix estimation in R. *Journal of
+#' Machine Learning Research*, 15, 489-493.
 #'
-#' @seealso \code{\link{fastclime_init}}, \code{\link{fastclime_step}},
-#'   \code{\link{fastclime.BK17}}, \code{\link{fastclime.ZKL15}},
-#'   \code{\link{fastclime.generator}}, \code{\link{fastclime.selector}} and
-#'   \code{\link{fastclime-package}}.
+#' @seealso [fclime.selector()], [coef.fclime()], [plot.fclime()],
+#'   [print.fclime()], [fclime_init()], [fclime_step()],
+#'   [fclime.BK17()], [fclime.ZKL15()], [fclime.generator()],
+#'   [fclime-package]
 #' @examples
-#' \dontrun{
-#' sim_obj <- fastclime.generator(n = 100, d = 20)
-#' # Default automatic log-spaced grid starting at exact lambda_max
-#' fastclime_obj <- fastclime(sim_obj$data)
-#' plot(fastclime_obj, type = "graph")
-#'
-#' # Raw simplex pivot path with coef() / fastclime.selector()
-#' pivot_obj <- fastclime(sim_obj$data, lambda_grid = "pivot", lambda_min = 0.1)
-#' omega_hat <- coef(pivot_obj, lambda = 0.2)
-#' }
+#' set.seed(123)
+#' sim_obj <- fclime.generator(n = 60, d = 10, graph = "band")
+#' fclime_obj <- fclime(sim_obj$data, nlambda = 15L)
+#' print(fclime_obj)
+#' omega_hat <- coef(fclime_obj, lambda = fclime_obj$lambda_grid[10L])
+#' dim(omega_hat)
 #' @export
-fastclime <- function(
+fclime <- function(
   x,
   lambda_grid = "auto",
   lambda_min = NULL,
@@ -427,7 +404,7 @@ fastclime <- function(
     max_nnz_val,
     stall_max,
     stall_eps,
-    PACKAGE = "fastclime"
+    PACKAGE = "fclime"
   )
 
   result <- list(
@@ -445,7 +422,7 @@ fastclime <- function(
     "effective_floor" = param_out$effective_floor
   )
 
-  class(result) <- "fastclime"
+  class(result) <- "fclime"
   if (verbose) {
     message("Done!")
     flush.console()
@@ -453,14 +430,19 @@ fastclime <- function(
   return(result)
 }
 
-#' Print a fastclime object
+#' Print a fclime object
 #'
-#' @param x A \code{"fastclime"} object.
+#' Displays the input mode (data or covariance matrix), regularization path
+#' length, graph dimension, and off-diagonal sparsity range of a `"fclime"`
+#' object.
+#'
+#' @param x A `"fclime"` object returned by [fclime()].
 #' @param ... Unused additional arguments.
-#' @return Invisibly returns \code{x}.
-#' @method print fastclime
+#' @return Invisibly returns `x`.
+#' @seealso [fclime()], [plot.fclime()], [coef.fclime()]
+#' @method print fclime
 #' @export
-print.fastclime <- function(x, ...) {
+print.fclime <- function(x, ...) {
   if (x$cov_input) {
     cat("Input: The Covariance Matrix\n")
   } else {
@@ -485,12 +467,14 @@ print.fastclime <- function(x, ...) {
 
 #' Element-wise min-magnitude symmetrization for CLIME matrices
 #'
-#' Applies Cai-Liu-Luo min-magnitude symmetrization with upper-triangle tie
-#' breaking. Entries where either side is `NA` remain `NA`.
+#' Applies Cai-Liu-Luo min-magnitude symmetrization, setting
+#' \eqn{\tilde{\Omega}_{ij} = \tilde{\Omega}_{ji} = \Omega_{ij}} when
+#' \eqn{|\Omega_{ij}| \le |\Omega_{ji}|} (upper-triangle tie break for
+#' \eqn{i < j}) and \eqn{\Omega_{ji}} otherwise. `NA` propagates symmetrically.
 #'
-#' @param omega_mat Square numeric precision matrix.
+#' @param omega_mat Square \eqn{d \times d} numeric matrix.
 #'
-#' @return Symmetrized numeric matrix of the same dimensions.
+#' @return Symmetrized \eqn{d \times d} numeric matrix.
 #' @keywords internal
 symmetrize_CLIME_min <- function(omega_mat) {
   t_omega <- t(omega_mat)
@@ -506,8 +490,9 @@ symmetrize_CLIME_min <- function(omega_mat) {
 
 #' Print summary for fixed-tolerance CLIME variant objects
 #'
-#' @param variant_obj A `"fastclime.BK17"` or `"fastclime.ZKL15"` object.
-#' @param label Display name for the variant.
+#' @param variant_obj `"fclime.BK17"` or `"fclime.ZKL15"` object with
+#'   `Omega`, `results`, and `lambda` fields.
+#' @param label Scalar character display name.
 #'
 #' @return Invisibly returns `variant_obj`.
 #' @keywords internal
@@ -529,10 +514,12 @@ print_CLIME_variant <- function(variant_obj, label) {
 
 #' Extract precision matrix from a fixed-tolerance CLIME variant object
 #'
-#' @param variant_obj A `"fastclime.BK17"` or `"fastclime.ZKL15"` object.
-#' @param symmetrize Scalar logical controlling min-magnitude symmetrization.
+#' @param variant_obj `"fclime.BK17"` or `"fclime.ZKL15"` object with a
+#'   square numeric `Omega` matrix.
+#' @param symmetrize Scalar logical controlling min-magnitude symmetrization
+#'   (default `TRUE`).
 #'
-#' @return Numeric `N x N` precision matrix.
+#' @return Numeric \eqn{N \times N} precision matrix.
 #' @keywords internal
 coef_CLIME_variant <- function(variant_obj, symmetrize = TRUE) {
   assert_flag(symmetrize)
@@ -544,10 +531,11 @@ coef_CLIME_variant <- function(variant_obj, symmetrize = TRUE) {
 
 #' Plot an undirected precision graph via igraph
 #'
-#' Renders the nonzero off-diagonal sparsity pattern of a precision or
-#' adjacency matrix as an undirected graph.
+#' Renders nonzero off-diagonal entries of `prec_mat` as an undirected graph
+#' using the Fruchterman-Reingold layout while restoring graphics parameters on
+#' exit.
 #'
-#' @param prec_mat Numeric or sparse square precision/adjacency matrix.
+#' @param prec_mat Square numeric or sparse `Matrix` without `NA` values.
 #'
 #' @return Invisibly returns `NULL`.
 #' @keywords internal
@@ -576,17 +564,14 @@ plot_precision_graph <- function(prec_mat) {
   return(invisible(NULL))
 }
 
-#' Resolve a column-wise tolerance vector for fixed-tolerance CLIME variants
+#' Resolve a column-wise tolerance vector for CLIME variants
 #'
-#' Validates a scalar or length-`n_dim` nonnegative tolerance argument,
-#' falling back to `default_vec` when `lam_input` is `NULL`.
-#'
-#' @param lam_input `NULL`, scalar nonnegative numeric, or length-`n_dim`
-#'   nonnegative numeric vector.
-#' @param default_vec Precomputed length-`n_dim` default vector when
+#' @param lam_input `NULL`, nonnegative finite numeric scalar, or length-`n_dim`
+#'   nonnegative finite numeric vector.
+#' @param default_vec Length-`n_dim` nonnegative numeric fallback when
 #'   `lam_input` is `NULL`.
-#' @param n_dim Number of columns.
-#' @param var_name Argument name for error reporting.
+#' @param n_dim Positive integer column count.
+#' @param var_name Scalar character argument name for error messages.
 #'
 #' @return Nonnegative numeric vector of length `n_dim`.
 #' @keywords internal
@@ -616,9 +601,13 @@ resolve_variant_lambda <- function(lam_input, default_vec, n_dim, var_name) {
 
 #' Execute column-wise LP solves serially or via forked threads
 #'
-#' @param n_dim Number of columns.
-#' @param solve_col Function taking a column index and returning a result list.
-#' @param nthreads Positive integer worker count.
+#' Applies `solve_col` over `seq_len(n_dim)` via `parallel::mclapply()` when
+#' `nthreads > 1L` on Unix/macOS, or `lapply()` otherwise.
+#'
+#' @param n_dim Positive integer column count (`>= 1L`).
+#' @param solve_col Function taking a column index `1..n_dim` and returning a
+#'   result list.
+#' @param nthreads Positive integer worker count (`>= 1L`).
 #'
 #' @return Length-`n_dim` list of column results.
 #' @keywords internal
@@ -637,38 +626,54 @@ map_CLIME_variant_cols <- function(n_dim, solve_col, nthreads) {
   return(lapply(seq_len(n_dim), solve_col))
 }
 
-#' Extract precision matrix at a target lambda from a fastclime object
+#' Extract precision matrix at a target lambda from a fclime object
 #'
 #' Selects and min-magnitude symmetrizes the precision matrix estimate at
-#' \code{lambda} from a \code{"fastclime"} path object.
+#' `lambda` from a `"fclime"` path object by delegating to
+#' `fclime.selector(object, lambda = lambda, adj = FALSE)`.
 #'
-#' @param object A \code{"fastclime"} object.
-#' @param lambda Nonnegative scalar numeric regularization parameter.
+#' @param object A `"fclime"` object returned by [fclime()].
+#' @param lambda Nonnegative finite scalar numeric regularization parameter.
 #' @param ... Unused additional arguments.
 #'
-#' @return A symmetric \code{d} by \code{d} numeric precision matrix.
-#' @method coef fastclime
+#' @return Symmetric \eqn{d \times d} numeric precision matrix.
+#' @seealso [fclime()], [fclime.selector()]
+#' @examples
+#' set.seed(123)
+#' sim_obj <- fclime.generator(n = 60, d = 10, graph = "band")
+#' fclime_obj <- fclime(sim_obj$data, nlambda = 15L)
+#' omega_hat <- coef(fclime_obj, lambda = fclime_obj$lambda_grid[10L])
+#' isSymmetric(omega_hat)
+#' @method coef fclime
 #' @export
-coef.fastclime <- function(object, lambda, ...) {
-  sel_obj <- fastclime.selector(object, lambda = lambda, adj = FALSE)
+coef.fclime <- function(object, lambda, ...) {
+  sel_obj <- fclime.selector(object, lambda = lambda, adj = FALSE)
   return(sel_obj$icov)
 }
 
-#' Plot a fastclime regularization path or precision graph
+#' Plot a fclime regularization path or precision graph
 #'
-#' Plots either the sparsity curve along the regularization path
-#' (\code{type = "sparsity"}) or the estimated precision graph at step
-#' \code{index} (\code{type = "graph"}).
+#' Plots off-diagonal sparsity against positive values of `x$lambdamtx[, 1]` on
+#' a log x-axis (`type = "sparsity"`), or the undirected precision graph at
+#' step `index` (`type = "graph"`). Recomputes sparsity at threshold `1e-5` if
+#' `x$sparsity` is `NULL`, and errors if no positive lambda values exist.
 #'
-#' @param x A \code{"fastclime"} object.
-#' @param type Plot type: \code{"sparsity"} (default) or \code{"graph"}.
-#' @param index Positive integer path step index used when
-#'   \code{type = "graph"}. Defaults to \code{x$nlambda}.
+#' @param x A `"fclime"` object returned by [fclime()].
+#' @param type `"sparsity"` (default) or `"graph"`.
+#' @param index Positive integer in `1..x$nlambda` for `type = "graph"`
+#'   (ignored otherwise, defaults to `x$nlambda`).
 #' @param ... Unused additional arguments.
-#' @return Invisibly returns \code{NULL}.
-#' @method plot fastclime
+#'
+#' @return Invisibly returns `NULL`.
+#' @seealso [fclime()], [plot.fclime.selector()]
+#' @examples
+#' set.seed(123)
+#' sim_obj <- fclime.generator(n = 60, d = 10, graph = "band")
+#' fclime_obj <- fclime(sim_obj$data, nlambda = 15L)
+#' plot(fclime_obj, type = "sparsity")
+#' @method plot fclime
 #' @export
-plot.fastclime <- function(
+plot.fclime <- function(
   x,
   type = c("sparsity", "graph"),
   index = x$nlambda,

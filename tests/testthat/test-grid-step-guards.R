@@ -3,7 +3,7 @@ test_that("grid mode recovers exact closed-form diagonal and 2x2 CLIME paths", {
   Sigma_diag <- diag(diag_vals)
   grid_diag <- c(1.2, 1.0, 0.5, 0.2, 0.0)
 
-  grid_diag_obj <- fastclime(
+  grid_diag_obj <- fclime(
     Sigma_diag,
     lambda_grid = grid_diag,
     symmetrize = TRUE
@@ -30,7 +30,7 @@ test_that("grid mode recovers exact closed-form diagonal and 2x2 CLIME paths", {
   # Coupled 2x2 exact piecewise-linear path across breakpoints 1, 1/3, 0.
   Sigma_2 <- matrix(c(1, 0.5, 0.5, 1), nrow = 2)
   grid_2 <- c(1.0, 0.5, 1 / 3, 0.2, 0.1, 0.0)
-  grid_2_obj <- fastclime(Sigma_2, lambda_grid = grid_2)
+  grid_2_obj <- fclime(Sigma_2, lambda_grid = grid_2)
 
   expect_equal(grid_2_obj$icovlist[[1L]], matrix(0, 2, 2), tolerance = 1e-6)
   expect_equal(grid_2_obj$icovlist[[2L]], diag(0.5, 2), tolerance = 1e-6)
@@ -55,10 +55,10 @@ test_that("grid mode recovers exact closed-form diagonal and 2x2 CLIME paths", {
 
 test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
   withr::local_seed(27935248)
-  sim_obj <- fastclime.generator(n = 120, d = 25, graph = "cluster", g = 3)
+  sim_obj <- fclime.generator(n = 120, d = 25, graph = "cluster", g = 3)
   grid_vec <- seq(0.8, 0.15, length.out = 6L)
 
-  grid_raw_obj <- fastclime(
+  grid_raw_obj <- fclime(
     sim_obj$data,
     lambda_grid = grid_vec,
     max_steps = 200L,
@@ -66,7 +66,7 @@ test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
     sparsity = TRUE,
     nthreads = 1L
   )
-  grid_sym_1t <- fastclime(
+  grid_sym_1t <- fclime(
     sim_obj$data,
     lambda_grid = grid_vec,
     max_steps = 200L,
@@ -74,7 +74,7 @@ test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
     sparsity = TRUE,
     nthreads = 1L
   )
-  grid_sym_4t <- fastclime(
+  grid_sym_4t <- fclime(
     sim_obj$data,
     lambda_grid = grid_vec,
     max_steps = 200L,
@@ -116,7 +116,7 @@ test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
   expect_equal(grid_sym_4t$sparsity, grid_sym_1t$sparsity, tolerance = 1e-12)
 
   # Grid mode allocates only G matrices even when raw pivot path is much longer.
-  raw_full_obj <- fastclime(
+  raw_full_obj <- fclime(
     sim_obj$data,
     lambda_grid = "pivot",
     lambda_min = 0.15,
@@ -127,7 +127,7 @@ test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
   expect_lt(object.size(grid_sym_1t), object.size(raw_full_obj))
 
   # Single grid point, integer grid, sparsity = FALSE, and S3 print/plot work.
-  grid_single_obj <- fastclime(
+  grid_single_obj <- fclime(
     sim_obj$data,
     lambda_grid = 1L,
     max_steps = 200L,
@@ -152,14 +152,14 @@ test_that("grid mode matches CVXR ground truth closely", {
   Sigma <- cov(X) * (1 - 1 / n_obs)
 
   CVXR_obj <- CLIME_CVXR(X = X, Sigma = Sigma, lambda = 0.1, solver = "SCS")
-  grid_obj <- fastclime(
+  grid_obj <- fclime(
     Sigma,
     lambda_grid = c(0.4, 0.2, 0.1),
     max_steps = 200L,
     symmetrize = TRUE
   )
 
-  grid_raw_obj <- fastclime(
+  grid_raw_obj <- fclime(
     Sigma,
     lambda_grid = c(0.4, 0.2, 0.1),
     max_steps = 200L,
@@ -183,12 +183,12 @@ test_that("grid mode matches CVXR ground truth closely", {
   expect_lt(frob_avg, 0.01)
 })
 
-test_that("incremental fastclime_step matches grid mode with zero restarts", {
+test_that("incremental fclime_step matches grid mode with zero restarts", {
   withr::local_seed(27935249)
-  sim_obj <- fastclime.generator(n = 100, d = 20, graph = "random")
+  sim_obj <- fclime.generator(n = 100, d = 20, graph = "random")
   grid_vec <- c(1.2, 1.0, 0.6, 0.4, 0.25, 0.15)
 
-  grid_obj <- fastclime(
+  grid_obj <- fclime(
     sim_obj$data,
     lambda_grid = grid_vec,
     max_steps = 200L,
@@ -197,9 +197,9 @@ test_that("incremental fastclime_step matches grid mode with zero restarts", {
     nthreads = 1L
   )
 
-  state_1t <- fastclime_init(sim_obj$data, max_steps = 200L, nthreads = 1L)
-  state_4t <- fastclime_init(sim_obj$data, max_steps = 200L, nthreads = 4L)
-  state_direct <- fastclime_init(sim_obj$data, max_steps = 200L, nthreads = 1L)
+  state_1t <- fclime_init(sim_obj$data, max_steps = 200L, nthreads = 1L)
+  state_4t <- fclime_init(sim_obj$data, max_steps = 200L, nthreads = 4L)
+  state_direct <- fclime_init(sim_obj$data, max_steps = 200L, nthreads = 1L)
 
   expect_output(
     printed_init <- print(state_1t),
@@ -210,13 +210,13 @@ test_that("incremental fastclime_step matches grid mode with zero restarts", {
   prev_steps <- integer(20L)
   for (idx_g in seq_along(grid_vec)) {
     target_lam <- grid_vec[idx_g]
-    step_1t <- fastclime_step(
+    step_1t <- fclime_step(
       state_1t,
       target_lam,
       symmetrize = TRUE,
       sparsity = TRUE
     )
-    step_4t <- fastclime_step(
+    step_4t <- fclime_step(
       state_4t,
       target_lam,
       symmetrize = TRUE,
@@ -239,7 +239,7 @@ test_that("incremental fastclime_step matches grid mode with zero restarts", {
   }
 
   # Zero restarts: total cumulative steps match a direct jump to min(grid_vec).
-  direct_step <- fastclime_step(
+  direct_step <- fclime_step(
     state_direct,
     min(grid_vec),
     symmetrize = TRUE,
@@ -253,28 +253,28 @@ test_that("incremental fastclime_step matches grid mode with zero restarts", {
   )
 
   # Re-querying the same lambda performs zero additional pivots.
-  repeat_step <- fastclime_step(state_1t, min(grid_vec), symmetrize = TRUE)
+  repeat_step <- fclime_step(state_1t, min(grid_vec), symmetrize = TRUE)
   expect_equal(repeat_step$steps, prev_steps)
   expect_equal(repeat_step$icov, direct_step$icov, tolerance = 1e-12)
 
   # Stepping upward to a larger lambda fails fast.
   expect_error(
-    fastclime_step(state_1t, 0.5),
+    fclime_step(state_1t, 0.5),
     "must be non-increasing"
   )
 
   expect_output(print(state_1t), "Last target lambda: 0.15")
 
   # Explicit free is idempotent and invalidates subsequent steps.
-  expect_null(fastclime_free(state_1t))
-  expect_null(fastclime_free(state_1t))
+  expect_null(fclime_free(state_1t))
+  expect_null(fclime_free(state_1t))
   expect_output(print(state_1t), "freed / invalid")
   expect_error(
-    fastclime_step(state_1t, 0.1),
+    fclime_step(state_1t, 0.1),
     "invalid or has been freed"
   )
-  fastclime_free(state_4t)
-  fastclime_free(state_direct)
+  fclime_free(state_4t)
+  fclime_free(state_direct)
 })
 
 test_that("shared atomic floor aborts remaining columns above target floor", {
@@ -294,21 +294,21 @@ test_that("shared atomic floor aborts remaining columns above target floor", {
 
   # Tight step cap causes dense block to hit max_steps well above lambda = 0.01.
   grid_vec <- c(0.8, 0.6, 0.4, 0.1, 0.01)
-  obj_shared <- fastclime(
+  obj_shared <- fclime(
     Sigma_blk,
     lambda_grid = grid_vec,
     max_steps = 5L,
     shared_floor = TRUE,
     nthreads = 1L
   )
-  obj_unshared <- fastclime(
+  obj_unshared <- fclime(
     Sigma_blk,
     lambda_grid = grid_vec,
     max_steps = 5L,
     shared_floor = FALSE,
     nthreads = 1L
   )
-  obj_shared_4t <- fastclime(
+  obj_shared_4t <- fclime(
     Sigma_blk,
     lambda_grid = grid_vec,
     max_steps = 5L,
@@ -350,17 +350,17 @@ test_that("shared atomic floor aborts remaining columns above target floor", {
   }
 
   # Incremental handle also propagates shared_floor and saves steps.
-  state_sh <- fastclime_init(Sigma_blk, max_steps = 5L, shared_floor = TRUE)
-  state_un <- fastclime_init(Sigma_blk, max_steps = 5L, shared_floor = FALSE)
-  step_sh <- fastclime_step(state_sh, 0.01)
-  step_un <- fastclime_step(state_un, 0.01)
+  state_sh <- fclime_init(Sigma_blk, max_steps = 5L, shared_floor = TRUE)
+  state_un <- fclime_init(Sigma_blk, max_steps = 5L, shared_floor = FALSE)
+  step_sh <- fclime_step(state_sh, 0.01)
+  step_un <- fclime_step(state_un, 0.01)
 
   expect_false(step_sh$all_reached)
   expect_gt(step_sh$effective_floor, 0.01)
   expect_true(any(step_sh$status == "floor_abort"))
   expect_lt(sum(step_sh$steps), sum(step_un$steps))
-  fastclime_free(state_sh)
-  fastclime_free(state_un)
+  fclime_free(state_sh)
+  fclime_free(state_un)
 })
 
 test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
@@ -372,7 +372,7 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
 
   # max_nnz_per_col strictly bounds column support size.
   nnz_cap <- 4L
-  cap_obj <- fastclime(
+  cap_obj <- fclime(
     X_lowrank,
     lambda_grid = c(0.6, 0.3, 0.1),
     max_steps = 150L,
@@ -387,22 +387,22 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
   }
 
   # Incremental handle enforces the same max_nnz_per_col cap.
-  state_cap <- fastclime_init(
+  state_cap <- fclime_init(
     X_lowrank,
     max_steps = 150L,
     shared_floor = FALSE,
     max_nnz_per_col = nnz_cap
   )
-  step_cap <- fastclime_step(state_cap, 0.1, symmetrize = FALSE)
+  step_cap <- fclime_step(state_cap, 0.1, symmetrize = FALSE)
   expect_true(any(step_cap$status == "max_nnz"))
   expect_true(all(colSums(abs(step_cap$icov) > 1e-5) <= nnz_cap))
-  fastclime_free(state_cap)
+  fclime_free(state_cap)
 
   # Exact duplicate columns are infeasible below lambda = 0.5.
   base_cols <- matrix(rnorm(n_obs * 4L), nrow = n_obs, ncol = 4L)
   X_dup <- cbind(base_cols, base_cols, base_cols)
   Sigma_dup <- cov(X_dup) * (1 - 1 / n_obs)
-  infeas_obj <- fastclime(
+  infeas_obj <- fclime(
     Sigma_dup,
     lambda_grid = c(0.6, 0.1),
     max_steps = 50L,
@@ -413,7 +413,7 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
 
   # Zero-progress pivot detector triggers "stall" on tiny-step pivots and
   # propagates to shared effective_floor; stall_max = 0L disables it.
-  stall_obj <- fastclime(
+  stall_obj <- fclime(
     X_lowrank,
     lambda_grid = c(0.6, 0.05),
     max_steps = 200L,
@@ -425,7 +425,7 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
   expect_true(any(stall_obj$status == "stall"))
   expect_gt(stall_obj$effective_floor, 0.05)
 
-  state_stall <- fastclime_init(
+  state_stall <- fclime_init(
     X_lowrank,
     max_steps = 200L,
     shared_floor = FALSE,
@@ -433,12 +433,12 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
     stall_max = 2L,
     stall_eps = 0.05
   )
-  step_stall <- fastclime_step(state_stall, 0.05)
+  step_stall <- fclime_step(state_stall, 0.05)
   expect_true(any(step_stall$status == "stall"))
   expect_false(step_stall$all_reached)
-  fastclime_free(state_stall)
+  fclime_free(state_stall)
 
-  nostall_obj <- fastclime(
+  nostall_obj <- fclime(
     X_lowrank,
     lambda_grid = c(0.6, 0.05),
     max_steps = 200L,
@@ -453,7 +453,7 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
 test_that("default auto grid computes exact lambda_max and n < d rank cap", {
   # Exact closed-form off-diagonal threshold for [[1, 0.5], [0.5, 1]] is 1/3.
   Sigma_2 <- matrix(c(1, 0.5, 0.5, 1), nrow = 2)
-  auto_2_obj <- fastclime(Sigma_2, nlambda = 10L)
+  auto_2_obj <- fclime(Sigma_2, nlambda = 10L)
   expect_equal(auto_2_obj$nlambda, 10L)
   expect_equal(auto_2_obj$lambda_grid[1L], 1 / 3, tolerance = 1e-12)
   expect_equal(auto_2_obj$sparsity[1L], 0, tolerance = 1e-12)
@@ -465,9 +465,9 @@ test_that("default auto grid computes exact lambda_max and n < d rank cap", {
   )
 
   # State handle exposes the same closed-form lambda_max.
-  state_2 <- fastclime_init(Sigma_2)
+  state_2 <- fclime_init(Sigma_2)
   expect_equal(state_2$lambda_max, 1 / 3, tolerance = 1e-12)
-  fastclime_free(state_2)
+  fclime_free(state_2)
 
   # Default auto grid on n < d data automatically caps column support at n.
   withr::local_seed(27935252)
@@ -475,7 +475,7 @@ test_that("default auto grid computes exact lambda_max and n < d rank cap", {
   n_dim <- 20L
   X_hd <- matrix(rnorm(n_obs * n_dim), nrow = n_obs, ncol = n_dim)
 
-  auto_hd_obj <- fastclime(
+  auto_hd_obj <- fclime(
     X_hd,
     nlambda = 8L,
     symmetrize = FALSE,
@@ -491,7 +491,7 @@ test_that("default auto grid computes exact lambda_max and n < d rank cap", {
   }
 
   # lambda_min = 0 in auto mode includes exact 0 as the final grid point.
-  auto_zero_obj <- fastclime(Sigma_2, lambda_min = 0, nlambda = 5L)
+  auto_zero_obj <- fclime(Sigma_2, lambda_min = 0, nlambda = 5L)
   expect_equal(auto_zero_obj$lambda_grid[5L], 0, tolerance = 1e-12)
   expect_equal(
     auto_zero_obj$icovlist[[5L]],

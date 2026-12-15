@@ -1,25 +1,29 @@
-Package: fastclime
+Package: fclime
 Type: Package
 Title: A Fast Solver for Parameterized LP Problems, Constrained L1
-        Minimization Approach to Sparse Precision Matrix Estimation and
-        Dantzig Selector
-Version: 1.4.1.9003
-Date: 2016-04-22
-Author: Haotian Pang, Di Qi, Han Liu and Robert Vanderbei
-Maintainer: ORPHANED
+    Minimization Approach to Sparse Precision Matrix Estimation and
+    Dantzig Selector
+Version: 0.1.0.9000
+Authors@R: c(
+    person("Ze-Yu", "Zhong", , "zeyu123@gmail.com", role = c("aut", "cre")),
+    person("Haotian", "Pang", role = c("aut", "cph")),
+    person("Di", "Qi", role = c("aut", "cph")),
+    person("Han", "Liu", role = c("aut", "cph")),
+    person("Robert", "Vanderbei", role = c("aut", "cph"))
+    )
 Depends: R (>= 2.15.0), igraph, MASS, Matrix
-Imports: checkmate
+Imports: checkmate, grDevices, graphics, stats, utils
 Suggests: testthat (>= 3.0.0), withr, CVXR, rsample, knitr, quarto
 VignetteBuilder: quarto
 Config/testthat/edition: 3
-Description: Provides a method of recovering the precision matrix efficiently 
-        and solving for the dantzig selector by applying the parametric 
-        simplex method.  The computation is based on a linear optimization
-        solver. It also contains a generic LP solver and a parameterized LP 
-        solver using parametric simplex method.
+Description: Fork and overhaul of the original 'fastclime' package
+    (Pang, Liu, and Vanderbei, 2014). Provides thread- and memory-safe
+    parametric simplex solvers for constrained L1 minimization (CLIME)
+    sparse precision matrix estimation (including design-constrained BK17
+    and ZKL15 variants and incremental stepping), the Dantzig selector,
+    generic linear programming, and parameterized linear programming.
 License: GPL-2
-Repository: CRAN
-Packaged: 2023-05-05 08:32:19 UTC; ripley
 NeedsCompilation: yes
-Date/Publication: 2023-05-05 10:32:24
+Encoding: UTF-8
 Config/roxygen2/version: 8.1.2
+Roxygen: list(markdown = TRUE)

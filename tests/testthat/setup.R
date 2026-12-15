@@ -1,5 +1,5 @@
 # CVXR ground-truth reference implementation of column-wise CLIME.
-# Used by test-CVXR-parity.R to verify the fastclime C solver.
+# Used by test-CVXR-parity.R to verify the fclime C solver.
 
 CLIME_CVXR <- function(X, Sigma = NULL, lambda, solver = "SCS") {
   sigma_mat <- if (is.null(Sigma)) {
