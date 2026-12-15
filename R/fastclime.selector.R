@@ -1,9 +1,3 @@
-# fastclime.selector(): Solution path selector for a given lambda
-# Authors: Haotian Pang, Han Liu and Robert Vanderbei
-# Emails: <hpang@princeton.edu>, <hanliu@princeton.edu> and <rvdb@princeton.edu>
-# Date: April 22nd 2016
-# Version: 1.4.1
-
 #' @title Select Solution Path for Given Lambda
 #' @description Selects the precision matrix and optional sparse adjacency
 #'   matrix at a target regularization value \code{lambda} from a

@@ -1,6 +1,3 @@
-# Package: fastclime
-# fastclime.BK17(): BK17 CLIME variant
-
 #' CLIME precision matrix estimator with design bound (Bradic and Kolar, 2017)
 #'
 #' Estimates a sparse precision matrix by solving the constrained \eqn{\ell_1}

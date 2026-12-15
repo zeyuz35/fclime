@@ -1,11 +1,3 @@
-# Package: fastclime
-# fastclime(): Main Function
-# Authors: Haotian Pang, Di Qi, Han Liu and Robert Vanderbei
-# Emails: <hpang@princeton.edu>, <dqi@princeton.edu>, <hanliu@princeton.edu>
-# and <rvdb@princeton.edu>
-# Date: April 22nd 2016
-# Version: 1.4.1
-
 #' Validate and prepare data or covariance input for CLIME solvers
 #'
 #' Validates matrix or data frame input and converts a raw data matrix into its
