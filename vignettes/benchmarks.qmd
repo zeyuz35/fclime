@@ -136,8 +136,8 @@ $\lambda = 0.1$.
 
 ```{r quick-fit}
 set.seed(27935248L)
-sim <- fastclime.generator(n = 200, d = 50, graph = "hub", verbose = FALSE)
-fit <- suppressMessages(fastclime(sim$data, lambda.min = 0.1))
+sim <- fastclime.generator(n = 200, d = 50, graph = "hub")
+fit <- fastclime(sim$data, lambda_min = 0.1)
 fit
 ```
 
@@ -156,7 +156,7 @@ lambda_grid <- c(0.4, 0.3, 0.2, 0.15, 0.1)
 path_sparsity <- vapply(
   lambda_grid,
   function(lam) {
-    return(fastclime.selector(fit$lambdamtx, fit$icovlist, lam)$sparsity)
+    return(fastclime.selector(fit, lam)$sparsity)
   },
   numeric(1L)
 )
@@ -171,10 +171,10 @@ the estimated graph against the true graph used to simulate the data.
 
 ```{r quick-graph, fig.width = 8, fig.height = 4}
 lambda_theory <- sqrt(log(50) / 200)
-sel <- fastclime.selector(fit$lambdamtx, fit$icovlist, lambda_theory)
+sel <- fastclime.selector(fit, lambda_theory)
 
 true_adj <- as.matrix(sim$theta) != 0
-est_adj <- as.matrix(sel$adaj) != 0
+est_adj <- as.matrix(sel$adj) != 0
 upper_idx <- upper.tri(true_adj)
 true_positive_rate <- sum(est_adj & true_adj & upper_idx) /
   sum(true_adj & upper_idx)

@@ -156,42 +156,37 @@ Omega_true <- sim_obj$omega
 ident_mat <- diag(ncol(X_design))
 
 lambda_1_val <- 0.2
-CLIME_obj <- suppressMessages(
-  fastclime(Sigma_emp, lambda.min = 0.05, nlambda = 100)
-)
+CLIME_obj <- fastclime(Sigma_emp, lambda_min = 0.05, nlambda = 100L)
 selector_obj <- fastclime.selector(
-  CLIME_obj$lambdamtx,
-  CLIME_obj$icovlist,
+  CLIME_obj,
   lambda = lambda_1_val,
-  adaj = FALSE
+  adj = FALSE
 )
 
-BK17_default <- suppressMessages(
-  fastclime.BK17(X_design, Sigma = Sigma_emp, lambda_1 = lambda_1_val)
+BK17_default <- fastclime.BK17(
+  X_design,
+  Sigma = Sigma_emp,
+  lambda_1 = lambda_1_val
 )
-ZKL15_default <- suppressMessages(
-  fastclime.ZKL15(X_design, Sigma = Sigma_emp, lambda_1 = lambda_1_val)
+ZKL15_default <- fastclime.ZKL15(
+  X_design,
+  Sigma = Sigma_emp,
+  lambda_1 = lambda_1_val
 )
-BK17_active <- suppressMessages(
-  fastclime.BK17(
-    X_design,
-    Sigma = Sigma_emp,
-    lambda_1 = lambda_1_val,
-    lambda_2 = 2.5
-  )
+BK17_active <- fastclime.BK17(
+  X_design,
+  Sigma = Sigma_emp,
+  lambda_1 = lambda_1_val,
+  lambda_2 = 2.5
 )
-ZKL15_active <- suppressMessages(
-  fastclime.ZKL15(
-    X_design,
-    Sigma = Sigma_emp,
-    lambda_1 = lambda_1_val,
-    lambda_2 = 2.5,
-    lambda_3 = 1.2
-  )
+ZKL15_active <- fastclime.ZKL15(
+  X_design,
+  Sigma = Sigma_emp,
+  lambda_1 = lambda_1_val,
+  lambda_2 = 2.5,
+  lambda_3 = 1.2
 )
-BK17_null_l1 <- suppressMessages(
-  fastclime.BK17(X_design, Sigma = Sigma_emp, lambda_1 = NULL)
-)
+BK17_null_l1 <- fastclime.BK17(X_design, Sigma = Sigma_emp, lambda_1 = NULL)
 
 estimates <- list(
   "Vanilla CLIME (fastclime.selector)" = selector_obj$icov,
@@ -471,7 +466,7 @@ ZKL15_infeasible$results[[which(col_status != "success")[1L]]]$message
 - **Scaling and parallelism:** `fastclime()` parallelizes across columns in C
   through `nthreads`. `fastclime.BK17()` and `fastclime.ZKL15()` solve $N$
   larger linear programs (each adding $2T$ or $2T + 2$ rows) via `fastlp()` and
-  support fork-based parallelism on Unix and macOS through `parallel = TRUE`.
+  support fork-based parallelism on Unix and macOS through `nthreads`.
   Because each variant adds $2T$ design rows per column, per-solve cost grows
   with $T$ as well as $N$ (for multi-solver vanilla CLIME timings, see
   `vignette("benchmarks", package = "fastclime")`).
