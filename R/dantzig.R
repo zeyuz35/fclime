@@ -1,7 +1,7 @@
 #' @title Dantzig Selector
 #' @description Computes the Dantzig selector for sparse regression
 #' @export
-dantzig <- function(X, y, lambda = 0.01, nlambda = 50) {
+dantzig <- function(X, y, lambda = 0.01, nlambda = 50L, verbose = FALSE) {
   assert_matrix(X, mode = "numeric", any.missing = FALSE)
   assert_numeric(X, finite = TRUE)
   y_vec <- if (is.matrix(y) && ncol(y) == 1L) drop(y) else y
@@ -14,6 +14,7 @@ dantzig <- function(X, y, lambda = 0.01, nlambda = 50) {
   )
   assert_number(lambda, lower = 0, finite = TRUE)
   assert_int(nlambda, lower = 1L)
+  assert_flag(verbose)
 
   n0 <- nrow(X)
   d0 <- ncol(X)
@@ -51,8 +52,10 @@ dantzig <- function(X, y, lambda = 0.01, nlambda = 50) {
   )
 
   class(result) <- "dantzig"
-  message("Done!                     \n", appendLF = FALSE)
-  flush.console()
+  if (verbose) {
+    message("Done!")
+    flush.console()
+  }
   return(result)
 }
 
@@ -81,5 +84,5 @@ print.dantzig <- function(x, ...) {
 #' @method coef dantzig
 #' @export
 coef.dantzig <- function(object, lambda, ...) {
-  return(dantzig.selector(object$lambdalist, object$BETA0, lambda))
+  return(dantzig.selector(object, lambda = lambda))
 }

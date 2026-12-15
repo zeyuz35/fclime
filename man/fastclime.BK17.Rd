@@ -4,15 +4,7 @@
 \alias{fastclime.BK17}
 \title{CLIME precision matrix estimator with design bound (Bradic and Kolar, 2017)}
 \usage{
-fastclime.BK17(
-  X,
-  Sigma = NULL,
-  lambda_1 = 0.1,
-  lambda_2 = NULL,
-  solver = "fastlp",
-  parallel = FALSE,
-  ...
-)
+fastclime.BK17(X, Sigma = NULL, lambda_1 = 0.1, lambda_2 = NULL, nthreads = 1L)
 }
 \arguments{
 \item{X}{Numeric \eqn{T \times N} design matrix (\eqn{T} observations by
@@ -37,16 +29,9 @@ is recycled across all \eqn{N} columns. When \code{NULL} (default),
 computed per column as \eqn{a_{2,j} \sqrt{\log(\max(N, T))}} (see
 Details).}
 
-\item{solver}{Character scalar naming the linear programming solver.
-Defaults to \code{"fastlp"}. Currently reserved for future solver
-backends and ignored internally because all columns are solved with
-\code{\link{fastlp}}.}
-
-\item{parallel}{Logical scalar. When \code{TRUE} and the \pkg{parallel}
-package is available, solves the \eqn{N} column linear programs in
-parallel using \code{parallel::mclapply()}. Defaults to \code{FALSE}.}
-
-\item{...}{Additional arguments (currently unused).}
+\item{nthreads}{Positive integer specifying the number of worker processes
+for column-level parallelization via \code{parallel::mclapply()} on
+Unix/macOS builds. Defaults to \code{1L} (serial execution).}
 }
 \value{
 An object with S3 class \code{"fastclime.BK17"} (a list with three
@@ -124,10 +109,8 @@ and the failure message is recorded in \code{results[[j]]}.
 }
 \examples{
 set.seed(123)
-sim <- fastclime.generator(n = 60, d = 6, graph = "band", verbose = FALSE)
-BK17_obj <- suppressMessages(
-  fastclime.BK17(sim$data, lambda_1 = 0.2, lambda_2 = 2.5)
-)
+sim <- fastclime.generator(n = 60, d = 6, graph = "band")
+BK17_obj <- fastclime.BK17(sim$data, lambda_1 = 0.2, lambda_2 = 2.5)
 dim(BK17_obj$Omega)
 max(abs(sim$data \%*\% BK17_obj$Omega))
 }

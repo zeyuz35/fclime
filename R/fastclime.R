@@ -14,8 +14,9 @@
 #' @param x Numeric matrix or data frame (`n x d` data or symmetric `d x d`
 #'   covariance matrix).
 #'
-#' @return A list with `data`, `sigma_input`, and `cov.input` (`1` for
-#'   covariance input, `0` for data input).
+#' @return A list with `sigma_input`, `cov_input` (`TRUE` for covariance input,
+#'   `FALSE` for data input), `n` (observation count or `NA_integer_` for
+#'   covariance input), and `d` (dimension).
 #' @keywords internal
 prepare_CLIME_input <- function(x) {
   input_mat <- if (is.data.frame(x)) data.matrix(x) else x
@@ -29,19 +30,20 @@ prepare_CLIME_input <- function(x) {
   )
   assert_numeric(input_mat, finite = TRUE, .var.name = "x")
 
-  cov.input <- 1
-  sigma_input <- input_mat
-
-  if (!isSymmetric(input_mat)) {
-    n_obs <- nrow(sigma_input)
+  cov_input <- isSymmetric(input_mat)
+  if (cov_input) {
+    sigma_input <- input_mat
+    n_obs <- NA_integer_
+  } else {
+    n_obs <- nrow(input_mat)
     sigma_input <- cov(input_mat) * (1 - 1 / n_obs)
-    cov.input <- 0
   }
 
   return(list(
-    data = input_mat,
     sigma_input = sigma_input,
-    cov.input = cov.input
+    cov_input = cov_input,
+    n = n_obs,
+    d = ncol(sigma_input)
   ))
 }
 
@@ -85,8 +87,10 @@ compute_CLIME_lambda_max <- function(sigma_mat) {
 #' `lambda_min` (or a data-aware floor when `lambda_min` is `NULL`).
 #'
 #' @param sigma_mat Symmetric `d x d` covariance matrix.
-#' @param cov_input Indicator (`1` for covariance input, `0` for data input).
-#' @param n_obs Number of rows in the original input matrix.
+#' @param cov_input Logical flag (`TRUE` for covariance input, `FALSE` for data
+#'   input).
+#' @param n_obs Observation count for data input, or `NA_integer_` for
+#'   covariance input.
 #' @param lambda_min `NULL` or nonnegative scalar floor.
 #' @param nlambda Positive integer grid length.
 #'
@@ -103,7 +107,7 @@ build_CLIME_auto_grid <- function(
   lam_max <- compute_CLIME_lambda_max(sigma_mat)
 
   if (is.null(lambda_min)) {
-    if (cov_input == 0) {
+    if (!cov_input) {
       min_ratio <- if (n_obs < n_dim) 0.2 else 0.05
       rate_floor <- if (n_dim > 1L) 0.25 * sqrt(log(n_dim) / n_obs) else 0.05
       lam_min <- min(lam_max * 0.5, max(lam_max * min_ratio, rate_floor))
@@ -144,8 +148,10 @@ build_CLIME_auto_grid <- function(
 #'   nonzero cap.
 #' @param stall_max Nonnegative integer zero-progress pivot limit.
 #' @param stall_eps Nonnegative numeric zero-progress threshold.
-#' @param cov_input Indicator (`1` for covariance input, `0` for data input).
-#' @param n_obs Number of rows in input matrix.
+#' @param cov_input Logical flag (`TRUE` for covariance input, `FALSE` for data
+#'   input).
+#' @param n_obs Observation count for data input, or `NA_integer_` for
+#'   covariance input.
 #' @param n_dim Number of columns in input matrix.
 #'
 #' @return Validated integer `max_nnz_per_col` (`0L` when disabled).
@@ -166,7 +172,7 @@ validate_CLIME_controls <- function(
   assert_number(stall_eps, lower = 0, finite = TRUE)
 
   if (identical(max_nnz_per_col, "auto")) {
-    max_nnz_val <- if (cov_input == 0 && n_obs < n_dim) n_obs else 0L
+    max_nnz_val <- if (!cov_input && n_obs < n_dim) n_obs else 0L
   } else if (is.null(max_nnz_per_col)) {
     max_nnz_val <- 0L
   } else if (test_int(max_nnz_per_col, lower = 1L)) {
@@ -186,27 +192,29 @@ validate_CLIME_controls <- function(
 #' @param x Either an \code{n} by \code{d} data matrix or a \code{d} by \code{d}
 #'   sample covariance matrix. Symmetry is checked automatically to distinguish
 #'   the two (\code{n} is the sample size and \code{d} is the dimension).
-#' @param lambda.min Optional smallest value of lambda to explore when
-#'   \code{lambda_grid} is \code{"auto"} or \code{"pivot"}. Defaults to
-#'   \code{NULL}, which selects a data-aware floor scaled to the off-diagonal
-#'   activation threshold \eqn{\lambda_{\max}} and \eqn{\sqrt{\log d / n}} for
-#'   data matrices. Ignored when a numeric \code{lambda_grid} is supplied.
-#' @param nlambda Number of grid points in \code{lambda_grid = "auto"} mode, or
-#'   default per-column simplex pivot cap in \code{lambda_grid = "pivot"} mode.
-#'   Defaults to \code{50}.
-#' @param sparsity Logical flag indicating whether to compute per-step
-#'   off-diagonal sparsity along the path. Defaults to \code{TRUE}. Set to
-#'   \code{FALSE} to omit \code{sparsity} (returned as \code{NULL}).
-#' @param nthreads Positive integer specifying the number of threads for
-#'   column-level parallelization in the C solver. Defaults to \code{1L} (serial
-#'   execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads
-#'   on Unix/macOS builds without OpenMP.
 #' @param lambda_grid Path evaluation mode or explicit grid: \code{"auto"} (the
 #'   default) builds a log-spaced grid of length \code{nlambda} from the exact
 #'   off-diagonal activation threshold \eqn{\lambda_{\max}} down to
-#'   \code{lambda.min}; a decreasing nonnegative numeric vector evaluates at
+#'   \code{lambda_min}; a decreasing nonnegative numeric vector evaluates at
 #'   those exact regularization values; \code{"pivot"} stores every raw simplex
 #'   breakpoint visited across columns.
+#' @param lambda_min Optional smallest value of lambda to explore when
+#'   \code{lambda_grid} is \code{"auto"} or \code{"pivot"}. Defaults to
+#'   \code{NULL}, which selects a data-aware floor scaled to the off-diagonal
+#'   activation threshold \eqn{\lambda_{\max}} and \eqn{\sqrt{\log d / n}} for
+#'   data matrices. Ignored with a warning when a numeric \code{lambda_grid} is
+#'   supplied.
+#' @param nlambda Number of grid points in \code{lambda_grid = "auto"} mode.
+#'   Defaults to \code{50L}. Ignored with a warning when \code{lambda_grid} is
+#'   \code{"pivot"} or an explicit numeric vector; use \code{max_steps} to cap
+#'   simplex pivots.
+#' @param max_steps Optional positive integer capping simplex pivots per column.
+#'   Defaults to \code{NULL}, which uses \code{max(500L, 10L * G)} in grid mode
+#'   (where \code{G = length(lambda_grid)}) and \code{500L} in \code{"pivot"}
+#'   mode.
+#' @param sparsity Logical flag indicating whether to compute per-step
+#'   off-diagonal sparsity along the path. Defaults to \code{TRUE}. Set to
+#'   \code{FALSE} to omit \code{sparsity} (returned as \code{NULL}).
 #' @param symmetrize Logical flag controlling in-place Cai-Liu-Luo
 #'   min-magnitude symmetrization (with upper-triangle tie break, matching
 #'   \code{\link{fastclime.selector}}) inside C. Defaults to \code{TRUE} in
@@ -218,10 +226,6 @@ validate_CLIME_controls <- function(
 #'   \code{max_nnz_per_col}, \code{stall_max}, or infeasibility), the shared
 #'   floor is raised to \code{max(effective_floor, mu_clip)} so remaining
 #'   columns abort once \code{mu <= effective_floor}.
-#' @param max_steps Optional positive integer capping simplex pivots per column.
-#'   Defaults to \code{NULL}, which uses \code{max(500L, 10L * G)} in grid mode
-#'   (where \code{G = length(lambda_grid)}) and \code{nlambda} in
-#'   \code{"pivot"} mode.
 #' @param max_nnz_per_col Per-column nonzero support cap (\code{|val| > 1e-5}):
 #'   \code{"auto"} (the default) caps at \code{nrow(x)} when \code{x} is a
 #'   rank-deficient data matrix (\code{n < d}) and disables the cap otherwise;
@@ -234,6 +238,12 @@ validate_CLIME_controls <- function(
 #'   \code{0L} to disable.
 #' @param stall_eps Nonnegative numeric threshold for the zero-progress pivot
 #'   detector. Defaults to \code{1e-12}.
+#' @param nthreads Positive integer specifying the number of threads for
+#'   column-level parallelization in the C solver. Defaults to \code{1L} (serial
+#'   execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads
+#'   on Unix/macOS builds without OpenMP.
+#' @param verbose Logical flag controlling completion messages. Defaults to
+#'   \code{FALSE}.
 #'
 #' @details
 #' This program uses the parametric simplex linear programming method to solve
@@ -255,19 +265,20 @@ validate_CLIME_controls <- function(
 #' \code{\link{fastclime.ZKL15}} (Zhao, Kolar and Liu, 2015).
 #'
 #' @return An object with S3 class \code{"fastclime"}:
-#' \item{data}{Input \code{n} by \code{d} data matrix or \code{d} by \code{d}
-#'   sample covariance matrix.}
-#' \item{cov.input}{Indicator of whether the input was a covariance matrix.}
-#' \item{sigmahat}{Empirical covariance matrix (equals \code{data} when
-#'   \code{cov.input} is 1).}
-#' \item{maxnlambda}{Actual path length across all columns
+#' \item{cov_input}{Logical flag indicating whether the input was a covariance
+#'   matrix.}
+#' \item{d}{Graph dimension.}
+#' \item{n}{Number of observations when \code{cov_input} is \code{FALSE}, or
+#'   \code{NA_integer_} when \code{cov_input} is \code{TRUE}.}
+#' \item{sigmahat}{Empirical \code{d} by \code{d} covariance matrix.}
+#' \item{nlambda}{Actual path length across all columns
 #'   (\code{length(lambda_grid)} in grid mode, or at most \code{max_steps} in
 #'   \code{"pivot"} mode).}
-#' \item{lambdamtx}{A \code{maxnlambda} by \code{d} matrix of regularization
+#' \item{lambdamtx}{An \code{nlambda} by \code{d} matrix of regularization
 #'   parameters per column.}
-#' \item{icovlist}{A \code{maxnlambda}-element list of \code{d} by \code{d}
+#' \item{icovlist}{An \code{nlambda}-element list of \code{d} by \code{d}
 #'   precision matrices along the path.}
-#' \item{sparsity}{Numeric vector of length \code{maxnlambda} giving
+#' \item{sparsity}{Numeric vector of length \code{nlambda} giving
 #'   off-diagonal sparsity at each path step when \code{sparsity = TRUE}, or
 #'   \code{NULL} when \code{sparsity = FALSE}.}
 #' \item{lambda_grid}{The evaluated numeric grid vector in grid mode, or
@@ -306,54 +317,68 @@ validate_CLIME_controls <- function(
 #' plot(fastclime_obj, type = "graph")
 #'
 #' # Raw simplex pivot path with coef() / fastclime.selector()
-#' pivot_obj <- fastclime(sim_obj$data, 0.1, lambda_grid = "pivot")
+#' pivot_obj <- fastclime(sim_obj$data, lambda_grid = "pivot", lambda_min = 0.1)
 #' omega_hat <- coef(pivot_obj, lambda = 0.2)
 #' }
 #' @export
 fastclime <- function(
   x,
-  lambda.min = NULL,
-  nlambda = 50,
-  sparsity = TRUE,
-  nthreads = 1L,
   lambda_grid = "auto",
+  lambda_min = NULL,
+  nlambda = 50L,
+  max_steps = NULL,
+  sparsity = TRUE,
   symmetrize = !identical(lambda_grid, "pivot"),
   shared_floor = TRUE,
-  max_steps = NULL,
   max_nnz_per_col = "auto",
   stall_max = 50L,
-  stall_eps = 1e-12
+  stall_eps = 1e-12,
+  nthreads = 1L,
+  verbose = FALSE
 ) {
   prepared <- prepare_CLIME_input(x)
-  assert_number(lambda.min, lower = 0, finite = TRUE, null.ok = TRUE)
+  assert_number(lambda_min, lower = 0, finite = TRUE, null.ok = TRUE)
   assert_int(nlambda, lower = 1L)
+  assert_int(max_steps, lower = 1L, null.ok = TRUE)
   assert_flag(sparsity)
   assert_flag(symmetrize)
-  assert_int(max_steps, lower = 1L, null.ok = TRUE)
+  assert_flag(verbose)
 
   is_pivot <- identical(lambda_grid, "pivot")
   if (identical(lambda_grid, "auto")) {
     resolved_grid <- build_CLIME_auto_grid(
       sigma_mat = prepared$sigma_input,
-      cov_input = prepared$cov.input,
-      n_obs = nrow(prepared$data),
-      lambda_min = lambda.min,
+      cov_input = prepared$cov_input,
+      n_obs = prepared$n,
+      lambda_min = lambda_min,
       nlambda = nlambda
     )
     resolved_lambda_min <- min(resolved_grid)
+    resolved_max_steps <- if (is.null(max_steps)) {
+      max(500L, 10L * length(resolved_grid))
+    } else {
+      max_steps
+    }
   } else if (is_pivot) {
+    if (!missing(nlambda)) {
+      warning(
+        'nlambda is ignored when lambda_grid = "pivot"; ',
+        "use max_steps to cap simplex pivots"
+      )
+    }
     resolved_grid <- NULL
-    resolved_lambda_min <- if (is.null(lambda.min)) {
+    resolved_lambda_min <- if (is.null(lambda_min)) {
       build_CLIME_auto_grid(
         sigma_mat = prepared$sigma_input,
-        cov_input = prepared$cov.input,
-        n_obs = nrow(prepared$data),
+        cov_input = prepared$cov_input,
+        n_obs = prepared$n,
         lambda_min = NULL,
         nlambda = 1L
       )
     } else {
-      lambda.min
+      lambda_min
     }
+    resolved_max_steps <- if (is.null(max_steps)) 500L else max_steps
   } else if (
     test_numeric(
       lambda_grid,
@@ -364,8 +389,19 @@ fastclime <- function(
     ) &&
       !is.unsorted(-lambda_grid)
   ) {
+    if (!missing(nlambda)) {
+      warning("nlambda is ignored when a numeric lambda_grid is supplied")
+    }
+    if (!is.null(lambda_min)) {
+      warning("lambda_min is ignored when a numeric lambda_grid is supplied")
+    }
     resolved_grid <- as.double(lambda_grid)
     resolved_lambda_min <- min(resolved_grid)
+    resolved_max_steps <- if (is.null(max_steps)) {
+      max(500L, 10L * length(resolved_grid))
+    } else {
+      max_steps
+    }
   } else {
     stop(
       paste(
@@ -375,23 +411,15 @@ fastclime <- function(
     )
   }
 
-  resolved_max_steps <- if (!is.null(max_steps)) {
-    max_steps
-  } else if (is_pivot) {
-    nlambda
-  } else {
-    max(500L, 10L * length(resolved_grid))
-  }
-
   max_nnz_val <- validate_CLIME_controls(
     nthreads = nthreads,
     shared_floor = shared_floor,
     max_nnz_per_col = max_nnz_per_col,
     stall_max = stall_max,
     stall_eps = stall_eps,
-    cov_input = prepared$cov.input,
-    n_obs = nrow(prepared$data),
-    n_dim = ncol(prepared$data)
+    cov_input = prepared$cov_input,
+    n_obs = prepared$n,
+    n_dim = prepared$d
   )
 
   param_out <- .Call(
@@ -411,10 +439,11 @@ fastclime <- function(
   )
 
   result <- list(
-    "data" = prepared$data,
-    "cov.input" = prepared$cov.input,
+    "cov_input" = prepared$cov_input,
+    "d" = prepared$d,
+    "n" = prepared$n,
     "sigmahat" = prepared$sigma_input,
-    "maxnlambda" = param_out$maxnlambda,
+    "nlambda" = param_out$maxnlambda,
     "lambdamtx" = param_out$lambdamtx,
     "icovlist" = param_out$icovlist,
     "sparsity" = param_out$sparsity,
@@ -425,8 +454,10 @@ fastclime <- function(
   )
 
   class(result) <- "fastclime"
-  message("Done!                     \n", appendLF = FALSE)
-  flush.console()
+  if (verbose) {
+    message("Done!")
+    flush.console()
+  }
   return(result)
 }
 
@@ -435,15 +466,16 @@ fastclime <- function(
 #' @param x A \code{"fastclime"} object.
 #' @param ... Unused additional arguments.
 #' @return Invisibly returns \code{x}.
+#' @method print fastclime
 #' @export
 print.fastclime <- function(x, ...) {
-  if (x$cov.input) {
+  if (x$cov_input) {
     cat("Input: The Covariance Matrix\n")
   } else {
     cat("Input: The Data Matrix\n")
   }
-  cat("Path length: ", x$maxnlambda, "\n", sep = "")
-  cat("Graph dimension: ", ncol(x$data), "\n", sep = "")
+  cat("Path length: ", x$nlambda, "\n", sep = "")
+  cat("Graph dimension: ", x$d, "\n", sep = "")
   if (!is.null(x$sparsity)) {
     cat(
       "Sparsity range: ",
@@ -552,6 +584,67 @@ plot_precision_graph <- function(prec_mat) {
   return(invisible(NULL))
 }
 
+#' Resolve a column-wise tolerance vector for fixed-tolerance CLIME variants
+#'
+#' Validates a scalar or length-`n_dim` nonnegative tolerance argument,
+#' falling back to `default_vec` when `lam_input` is `NULL`.
+#'
+#' @param lam_input `NULL`, scalar nonnegative numeric, or length-`n_dim`
+#'   nonnegative numeric vector.
+#' @param default_vec Precomputed length-`n_dim` default vector when
+#'   `lam_input` is `NULL`.
+#' @param n_dim Number of columns.
+#' @param var_name Argument name for error reporting.
+#'
+#' @return Nonnegative numeric vector of length `n_dim`.
+#' @keywords internal
+resolve_variant_lambda <- function(lam_input, default_vec, n_dim, var_name) {
+  if (is.null(lam_input)) {
+    return(default_vec)
+  }
+  assert_numeric(
+    lam_input,
+    lower = 0,
+    finite = TRUE,
+    any.missing = FALSE,
+    .var.name = var_name
+  )
+  if (length(lam_input) == 1L) {
+    return(rep(lam_input, n_dim))
+  }
+  if (length(lam_input) == n_dim) {
+    return(lam_input)
+  }
+  stop(
+    var_name,
+    " must be NULL, a scalar, or a numeric vector of length ",
+    n_dim
+  )
+}
+
+#' Execute column-wise LP solves serially or via forked threads
+#'
+#' @param n_dim Number of columns.
+#' @param solve_col Function taking a column index and returning a result list.
+#' @param nthreads Positive integer worker count.
+#'
+#' @return Length-`n_dim` list of column results.
+#' @keywords internal
+map_CLIME_variant_cols <- function(n_dim, solve_col, nthreads) {
+  if (
+    nthreads > 1L &&
+      .Platform$OS.type != "windows" &&
+      requireNamespace("parallel", quietly = TRUE)
+  ) {
+    return(parallel::mclapply(
+      seq_len(n_dim),
+      solve_col,
+      mc.cores = min(nthreads, n_dim)
+    ))
+  }
+  return(lapply(seq_len(n_dim), solve_col))
+}
+
 #' Extract precision matrix at a target lambda from a fastclime object
 #'
 #' Selects and min-magnitude symmetrizes the precision matrix estimate at
@@ -565,12 +658,7 @@ plot_precision_graph <- function(prec_mat) {
 #' @method coef fastclime
 #' @export
 coef.fastclime <- function(object, lambda, ...) {
-  sel_obj <- fastclime.selector(
-    object$lambdamtx,
-    object$icovlist,
-    lambda = lambda,
-    adaj = FALSE
-  )
+  sel_obj <- fastclime.selector(object, lambda = lambda, adj = FALSE)
   return(sel_obj$icov)
 }
 
@@ -583,7 +671,7 @@ coef.fastclime <- function(object, lambda, ...) {
 #' @param x A \code{"fastclime"} object.
 #' @param type Plot type: \code{"sparsity"} (default) or \code{"graph"}.
 #' @param index Positive integer path step index used when
-#'   \code{type = "graph"}. Defaults to \code{x$maxnlambda}.
+#'   \code{type = "graph"}. Defaults to \code{x$nlambda}.
 #' @param ... Unused additional arguments.
 #' @return Invisibly returns \code{NULL}.
 #' @method plot fastclime
@@ -591,12 +679,12 @@ coef.fastclime <- function(object, lambda, ...) {
 plot.fastclime <- function(
   x,
   type = c("sparsity", "graph"),
-  index = x$maxnlambda,
+  index = x$nlambda,
   ...
 ) {
   type <- match.arg(type)
   if (type == "graph") {
-    assert_int(index, lower = 1L, upper = x$maxnlambda)
+    assert_int(index, lower = 1L, upper = x$nlambda)
     return(plot_precision_graph(x$icovlist[[index]]))
   }
 

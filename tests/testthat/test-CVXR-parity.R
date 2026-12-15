@@ -16,14 +16,8 @@ test_that("fastclime matches CVXR ground truth", {
   Sigma <- cov(X) * (1 - 1 / n_obs)
 
   CVXR_obj <- CLIME_CVXR(X = X, Sigma = Sigma, lambda = 0.1, solver = "SCS")
-  fastclime_obj <- suppressMessages(
-    fastclime(Sigma, lambda.min = 0.05, nlambda = 50)
-  )
-  fastclime_selector_obj <- fastclime.selector(
-    fastclime_obj$lambdamtx,
-    fastclime_obj$icovlist,
-    lambda = 0.1
-  )
+  fastclime_obj <- fastclime(Sigma, lambda_min = 0.05, nlambda = 50L)
+  fastclime_selector_obj <- fastclime.selector(fastclime_obj, lambda = 0.1)
 
   Omega_CVXR <- CVXR_obj$Omega
   Omega_fastclime <- fastclime_selector_obj$icov

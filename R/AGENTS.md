@@ -14,7 +14,7 @@
 - Export only via NAMESPACE (roxygen handles this)
 - S3 methods: `print`/`plot`/`coef` for `fastclime`, `fastclime.BK17`, `fastclime.ZKL15`; `plot` for `fastclime.selector`; `print` for `fastclime_state` and `dantzig.generator`; `print`/`plot` for `fastclime.generator`; `print`/`coef` for `dantzig`
 - Matrix input: `fastclime()` accepts n×d data matrix OR d×d covariance matrix
-- `fastclime.selector()` uses `as.matrix()` internally to handle single-row lambdamtx
+- `fastclime.selector(object, lambda, adj = TRUE)` and `dantzig.selector(object, lambda)` take their model objects directly
 
 ## Gotchas
 

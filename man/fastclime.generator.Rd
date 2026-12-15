@@ -11,7 +11,7 @@ Implements the data generation from multivariate normal distributions with diffe
 
 \usage{
 fastclime.generator(n = 200, d = 50, graph = "random", v = 0.3, u = 0.1,
-g = NULL, prob = NULL, verbose = TRUE)
+g = NULL, prob = NULL, verbose = FALSE)
 }
 
 \arguments{
@@ -37,7 +37,7 @@ For \code{"cluster"} or \code{"hub"} graph, \code{g} is the number of hubs or cl
 For \code{"random"} graph, it is the probability that a pair of nodes has an edge. The default value is \code{3/d}. For \code{"cluster"} graph, it is the probability that a pair of nodes has an edge in each cluster. The default value is \code{6*g/d} if \code{d/g <= 30} and \code{0.3} if \code{d/g > 30}. NOT applicable to \code{"hub"} or \code{"band"} graphs.
 }
   \item{verbose}{
-If \code{verbose = FALSE}, tracing information printing is disabled. The default value is \code{TRUE}.
+If \code{verbose = TRUE}, tracing information is printed. The default value is \code{FALSE}.
 }
 }
 

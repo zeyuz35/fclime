@@ -4,7 +4,7 @@
 \alias{plot.fastclime}
 \title{Plot a fastclime regularization path or precision graph}
 \usage{
-\method{plot}{fastclime}(x, type = c("sparsity", "graph"), index = x$maxnlambda, ...)
+\method{plot}{fastclime}(x, type = c("sparsity", "graph"), index = x$nlambda, ...)
 }
 \arguments{
 \item{x}{A \code{"fastclime"} object.}
@@ -12,7 +12,7 @@
 \item{type}{Plot type: \code{"sparsity"} (default) or \code{"graph"}.}
 
 \item{index}{Positive integer path step index used when
-\code{type = "graph"}. Defaults to \code{x$maxnlambda}.}
+\code{type = "graph"}. Defaults to \code{x$nlambda}.}
 
 \item{...}{Unused additional arguments.}
 }

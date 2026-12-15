@@ -3,16 +3,13 @@ test_that("grid mode recovers exact closed-form diagonal and 2x2 CLIME paths", {
   Sigma_diag <- diag(diag_vals)
   grid_diag <- c(1.2, 1.0, 0.5, 0.2, 0.0)
 
-  grid_diag_obj <- suppressMessages(
-    fastclime(
-      Sigma_diag,
-      nlambda = 50L,
-      lambda_grid = grid_diag,
-      symmetrize = TRUE
-    )
+  grid_diag_obj <- fastclime(
+    Sigma_diag,
+    lambda_grid = grid_diag,
+    symmetrize = TRUE
   )
 
-  expect_equal(grid_diag_obj$maxnlambda, length(grid_diag))
+  expect_equal(grid_diag_obj$nlambda, length(grid_diag))
   expect_length(grid_diag_obj$icovlist, length(grid_diag))
   expect_equal(grid_diag_obj$lambda_grid, grid_diag, tolerance = 1e-12)
   expect_equal(grid_diag_obj$min_lambda, rep(0, 4L), tolerance = 1e-12)
@@ -33,9 +30,7 @@ test_that("grid mode recovers exact closed-form diagonal and 2x2 CLIME paths", {
   # Coupled 2x2 exact piecewise-linear path across breakpoints 1, 1/3, 0.
   Sigma_2 <- matrix(c(1, 0.5, 0.5, 1), nrow = 2)
   grid_2 <- c(1.0, 0.5, 1 / 3, 0.2, 0.1, 0.0)
-  grid_2_obj <- suppressMessages(
-    fastclime(Sigma_2, nlambda = 50L, lambda_grid = grid_2)
-  )
+  grid_2_obj <- fastclime(Sigma_2, lambda_grid = grid_2)
 
   expect_equal(grid_2_obj$icovlist[[1L]], matrix(0, 2, 2), tolerance = 1e-6)
   expect_equal(grid_2_obj$icovlist[[2L]], diag(0.5, 2), tolerance = 1e-6)
@@ -60,44 +55,32 @@ test_that("grid mode recovers exact closed-form diagonal and 2x2 CLIME paths", {
 
 test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
   withr::local_seed(27935248)
-  sim_obj <- fastclime.generator(
-    n = 120,
-    d = 25,
-    graph = "cluster",
-    g = 3,
-    verbose = FALSE
-  )
+  sim_obj <- fastclime.generator(n = 120, d = 25, graph = "cluster", g = 3)
   grid_vec <- seq(0.8, 0.15, length.out = 6L)
 
-  grid_raw_obj <- suppressMessages(
-    fastclime(
-      sim_obj$data,
-      nlambda = 200L,
-      lambda_grid = grid_vec,
-      symmetrize = FALSE,
-      sparsity = TRUE,
-      nthreads = 1L
-    )
+  grid_raw_obj <- fastclime(
+    sim_obj$data,
+    lambda_grid = grid_vec,
+    max_steps = 200L,
+    symmetrize = FALSE,
+    sparsity = TRUE,
+    nthreads = 1L
   )
-  grid_sym_1t <- suppressMessages(
-    fastclime(
-      sim_obj$data,
-      nlambda = 200L,
-      lambda_grid = grid_vec,
-      symmetrize = TRUE,
-      sparsity = TRUE,
-      nthreads = 1L
-    )
+  grid_sym_1t <- fastclime(
+    sim_obj$data,
+    lambda_grid = grid_vec,
+    max_steps = 200L,
+    symmetrize = TRUE,
+    sparsity = TRUE,
+    nthreads = 1L
   )
-  grid_sym_4t <- suppressMessages(
-    fastclime(
-      sim_obj$data,
-      nlambda = 200L,
-      lambda_grid = grid_vec,
-      symmetrize = TRUE,
-      sparsity = TRUE,
-      nthreads = 4L
-    )
+  grid_sym_4t <- fastclime(
+    sim_obj$data,
+    lambda_grid = grid_vec,
+    max_steps = 200L,
+    symmetrize = TRUE,
+    sparsity = TRUE,
+    nthreads = 4L
   )
 
   expect_equal(grid_raw_obj$status, rep("ok", 25L))
@@ -133,28 +116,24 @@ test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
   expect_equal(grid_sym_4t$sparsity, grid_sym_1t$sparsity, tolerance = 1e-12)
 
   # Grid mode allocates only G matrices even when raw pivot path is much longer.
-  raw_full_obj <- suppressMessages(
-    fastclime(
-      sim_obj$data,
-      lambda.min = 0.15,
-      nlambda = 200L,
-      lambda_grid = "pivot"
-    )
+  raw_full_obj <- fastclime(
+    sim_obj$data,
+    lambda_grid = "pivot",
+    lambda_min = 0.15,
+    max_steps = 200L
   )
-  expect_gt(raw_full_obj$maxnlambda, length(grid_vec))
-  expect_equal(grid_sym_1t$maxnlambda, length(grid_vec))
+  expect_gt(raw_full_obj$nlambda, length(grid_vec))
+  expect_equal(grid_sym_1t$nlambda, length(grid_vec))
   expect_lt(object.size(grid_sym_1t), object.size(raw_full_obj))
 
   # Single grid point, integer grid, sparsity = FALSE, and S3 print/plot work.
-  grid_single_obj <- suppressMessages(
-    fastclime(
-      sim_obj$data,
-      nlambda = 200L,
-      lambda_grid = 1L,
-      sparsity = FALSE
-    )
+  grid_single_obj <- fastclime(
+    sim_obj$data,
+    lambda_grid = 1L,
+    max_steps = 200L,
+    sparsity = FALSE
   )
-  expect_equal(grid_single_obj$maxnlambda, 1L)
+  expect_equal(grid_single_obj$nlambda, 1L)
   expect_null(grid_single_obj$sparsity)
   expect_equal(grid_single_obj$icovlist[[1L]], matrix(0, 25, 25))
   withr::local_pdf(NULL)
@@ -173,22 +152,18 @@ test_that("grid mode matches CVXR ground truth closely", {
   Sigma <- cov(X) * (1 - 1 / n_obs)
 
   CVXR_obj <- CLIME_CVXR(X = X, Sigma = Sigma, lambda = 0.1, solver = "SCS")
-  grid_obj <- suppressMessages(
-    fastclime(
-      Sigma,
-      nlambda = 200L,
-      lambda_grid = c(0.4, 0.2, 0.1),
-      symmetrize = TRUE
-    )
+  grid_obj <- fastclime(
+    Sigma,
+    lambda_grid = c(0.4, 0.2, 0.1),
+    max_steps = 200L,
+    symmetrize = TRUE
   )
 
-  grid_raw_obj <- suppressMessages(
-    fastclime(
-      Sigma,
-      nlambda = 200L,
-      lambda_grid = c(0.4, 0.2, 0.1),
-      symmetrize = FALSE
-    )
+  grid_raw_obj <- fastclime(
+    Sigma,
+    lambda_grid = c(0.4, 0.2, 0.1),
+    max_steps = 200L,
+    symmetrize = FALSE
   )
 
   Omega_CVXR <- CVXR_obj$Omega
@@ -210,23 +185,16 @@ test_that("grid mode matches CVXR ground truth closely", {
 
 test_that("incremental fastclime_step matches grid mode with zero restarts", {
   withr::local_seed(27935249)
-  sim_obj <- fastclime.generator(
-    n = 100,
-    d = 20,
-    graph = "random",
-    verbose = FALSE
-  )
+  sim_obj <- fastclime.generator(n = 100, d = 20, graph = "random")
   grid_vec <- c(1.2, 1.0, 0.6, 0.4, 0.25, 0.15)
 
-  grid_obj <- suppressMessages(
-    fastclime(
-      sim_obj$data,
-      nlambda = 200L,
-      lambda_grid = grid_vec,
-      symmetrize = TRUE,
-      sparsity = TRUE,
-      nthreads = 1L
-    )
+  grid_obj <- fastclime(
+    sim_obj$data,
+    lambda_grid = grid_vec,
+    max_steps = 200L,
+    symmetrize = TRUE,
+    sparsity = TRUE,
+    nthreads = 1L
   )
 
   state_1t <- fastclime_init(sim_obj$data, max_steps = 200L, nthreads = 1L)
@@ -326,32 +294,26 @@ test_that("shared atomic floor aborts remaining columns above target floor", {
 
   # Tight step cap causes dense block to hit max_steps well above lambda = 0.01.
   grid_vec <- c(0.8, 0.6, 0.4, 0.1, 0.01)
-  obj_shared <- suppressMessages(
-    fastclime(
-      Sigma_blk,
-      max_steps = 5L,
-      lambda_grid = grid_vec,
-      shared_floor = TRUE,
-      nthreads = 1L
-    )
+  obj_shared <- fastclime(
+    Sigma_blk,
+    lambda_grid = grid_vec,
+    max_steps = 5L,
+    shared_floor = TRUE,
+    nthreads = 1L
   )
-  obj_unshared <- suppressMessages(
-    fastclime(
-      Sigma_blk,
-      max_steps = 5L,
-      lambda_grid = grid_vec,
-      shared_floor = FALSE,
-      nthreads = 1L
-    )
+  obj_unshared <- fastclime(
+    Sigma_blk,
+    lambda_grid = grid_vec,
+    max_steps = 5L,
+    shared_floor = FALSE,
+    nthreads = 1L
   )
-  obj_shared_4t <- suppressMessages(
-    fastclime(
-      Sigma_blk,
-      max_steps = 5L,
-      lambda_grid = grid_vec,
-      shared_floor = TRUE,
-      nthreads = 4L
-    )
+  obj_shared_4t <- fastclime(
+    Sigma_blk,
+    lambda_grid = grid_vec,
+    max_steps = 5L,
+    shared_floor = TRUE,
+    nthreads = 4L
   )
 
   expect_gt(obj_shared$effective_floor, min(grid_vec))
@@ -410,15 +372,13 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
 
   # max_nnz_per_col strictly bounds column support size.
   nnz_cap <- 4L
-  cap_obj <- suppressMessages(
-    fastclime(
-      X_lowrank,
-      nlambda = 150L,
-      lambda_grid = c(0.6, 0.3, 0.1),
-      symmetrize = FALSE,
-      shared_floor = FALSE,
-      max_nnz_per_col = nnz_cap
-    )
+  cap_obj <- fastclime(
+    X_lowrank,
+    lambda_grid = c(0.6, 0.3, 0.1),
+    max_steps = 150L,
+    symmetrize = FALSE,
+    shared_floor = FALSE,
+    max_nnz_per_col = nnz_cap
   )
   expect_true(any(cap_obj$status == "max_nnz"))
   for (idx_g in seq_along(cap_obj$icovlist)) {
@@ -442,29 +402,25 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
   base_cols <- matrix(rnorm(n_obs * 4L), nrow = n_obs, ncol = 4L)
   X_dup <- cbind(base_cols, base_cols, base_cols)
   Sigma_dup <- cov(X_dup) * (1 - 1 / n_obs)
-  infeas_obj <- suppressMessages(
-    fastclime(
-      Sigma_dup,
-      nlambda = 50L,
-      lambda_grid = c(0.6, 0.1),
-      shared_floor = FALSE
-    )
+  infeas_obj <- fastclime(
+    Sigma_dup,
+    lambda_grid = c(0.6, 0.1),
+    max_steps = 50L,
+    shared_floor = FALSE
   )
   expect_equal(infeas_obj$status, rep("infeasible", 12L))
   expect_equal(infeas_obj$min_lambda, rep(0.5, 12L), tolerance = 1e-6)
 
   # Zero-progress pivot detector triggers "stall" on tiny-step pivots and
   # propagates to shared effective_floor; stall_max = 0L disables it.
-  stall_obj <- suppressMessages(
-    fastclime(
-      X_lowrank,
-      max_steps = 200L,
-      lambda_grid = c(0.6, 0.05),
-      shared_floor = TRUE,
-      max_nnz_per_col = NULL,
-      stall_max = 2L,
-      stall_eps = 0.05
-    )
+  stall_obj <- fastclime(
+    X_lowrank,
+    lambda_grid = c(0.6, 0.05),
+    max_steps = 200L,
+    shared_floor = TRUE,
+    max_nnz_per_col = NULL,
+    stall_max = 2L,
+    stall_eps = 0.05
   )
   expect_true(any(stall_obj$status == "stall"))
   expect_gt(stall_obj$effective_floor, 0.05)
@@ -482,16 +438,14 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
   expect_false(step_stall$all_reached)
   fastclime_free(state_stall)
 
-  nostall_obj <- suppressMessages(
-    fastclime(
-      X_lowrank,
-      max_steps = 200L,
-      lambda_grid = c(0.6, 0.05),
-      shared_floor = FALSE,
-      max_nnz_per_col = NULL,
-      stall_max = 0L,
-      stall_eps = 0.05
-    )
+  nostall_obj <- fastclime(
+    X_lowrank,
+    lambda_grid = c(0.6, 0.05),
+    max_steps = 200L,
+    shared_floor = FALSE,
+    max_nnz_per_col = NULL,
+    stall_max = 0L,
+    stall_eps = 0.05
   )
   expect_false(any(nostall_obj$status == "stall"))
 })
@@ -499,8 +453,8 @@ test_that("max_nnz, stall, and infeasible guards handle singular n < p", {
 test_that("default auto grid computes exact lambda_max and n < d rank cap", {
   # Exact closed-form off-diagonal threshold for [[1, 0.5], [0.5, 1]] is 1/3.
   Sigma_2 <- matrix(c(1, 0.5, 0.5, 1), nrow = 2)
-  auto_2_obj <- suppressMessages(fastclime(Sigma_2, nlambda = 10L))
-  expect_equal(auto_2_obj$maxnlambda, 10L)
+  auto_2_obj <- fastclime(Sigma_2, nlambda = 10L)
+  expect_equal(auto_2_obj$nlambda, 10L)
   expect_equal(auto_2_obj$lambda_grid[1L], 1 / 3, tolerance = 1e-12)
   expect_equal(auto_2_obj$sparsity[1L], 0, tolerance = 1e-12)
   expect_equal(auto_2_obj$sparsity[10L], 1, tolerance = 1e-12)
@@ -521,10 +475,13 @@ test_that("default auto grid computes exact lambda_max and n < d rank cap", {
   n_dim <- 20L
   X_hd <- matrix(rnorm(n_obs * n_dim), nrow = n_obs, ncol = n_dim)
 
-  auto_hd_obj <- suppressMessages(
-    fastclime(X_hd, nlambda = 8L, symmetrize = FALSE, shared_floor = FALSE)
+  auto_hd_obj <- fastclime(
+    X_hd,
+    nlambda = 8L,
+    symmetrize = FALSE,
+    shared_floor = FALSE
   )
-  expect_equal(auto_hd_obj$maxnlambda, 8L)
+  expect_equal(auto_hd_obj$nlambda, 8L)
   expect_true(all(diff(auto_hd_obj$lambda_grid) < 0))
   expect_equal(auto_hd_obj$sparsity[1L], 0, tolerance = 1e-12)
   for (idx_g in seq_along(auto_hd_obj$icovlist)) {
@@ -533,10 +490,8 @@ test_that("default auto grid computes exact lambda_max and n < d rank cap", {
     ))
   }
 
-  # lambda.min = 0 in auto mode includes exact 0 as the final grid point.
-  auto_zero_obj <- suppressMessages(
-    fastclime(Sigma_2, lambda.min = 0, nlambda = 5L)
-  )
+  # lambda_min = 0 in auto mode includes exact 0 as the final grid point.
+  auto_zero_obj <- fastclime(Sigma_2, lambda_min = 0, nlambda = 5L)
   expect_equal(auto_zero_obj$lambda_grid[5L], 0, tolerance = 1e-12)
   expect_equal(
     auto_zero_obj$icovlist[[5L]],

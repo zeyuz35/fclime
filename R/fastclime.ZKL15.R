@@ -37,14 +37,9 @@
 #'   (\eqn{\gamma_3} in Zhao, Kolar and Liu, 2015). A scalar value is recycled
 #'   across all \eqn{N} columns. When \code{NULL} (default), computed per
 #'   column as \eqn{a_{3,j} \sqrt{\log(\max(N, T))}} (see Details).
-#' @param solver Character scalar naming the linear programming solver.
-#'   Defaults to \code{"fastlp"}. Currently reserved for future solver
-#'   backends and ignored internally because all columns are solved with
-#'   \code{\link{fastlp}}.
-#' @param parallel Logical scalar. When \code{TRUE} and the \pkg{parallel}
-#'   package is available, solves the \eqn{N} column linear programs in
-#'   parallel using \code{parallel::mclapply()}. Defaults to \code{FALSE}.
-#' @param ... Additional arguments (currently unused).
+#' @param nthreads Positive integer specifying the number of worker processes
+#'   for column-level parallelization via \code{parallel::mclapply()} on
+#'   Unix/macOS builds. Defaults to \code{1L} (serial execution).
 #'
 #' @details
 #' For each column \eqn{j = 1, \dots, N}, \code{fastclime.ZKL15} solves the
@@ -135,9 +130,12 @@
 #'
 #' @examples
 #' set.seed(123)
-#' sim <- fastclime.generator(n = 60, d = 6, graph = "band", verbose = FALSE)
-#' ZKL15_obj <- suppressMessages(
-#'   fastclime.ZKL15(sim$data, lambda_1 = 0.2, lambda_2 = 2.5, lambda_3 = 1.0)
+#' sim <- fastclime.generator(n = 60, d = 6, graph = "band")
+#' ZKL15_obj <- fastclime.ZKL15(
+#'   sim$data,
+#'   lambda_1 = 0.2,
+#'   lambda_2 = 2.5,
+#'   lambda_3 = 1.0
 #' )
 #' dim(ZKL15_obj$Omega)
 #' max(abs(colSums(sim$data %*% ZKL15_obj$Omega)) / sqrt(nrow(sim$data)))
@@ -148,9 +146,7 @@ fastclime.ZKL15 <- function(
   lambda_1 = 0.1,
   lambda_2 = NULL,
   lambda_3 = NULL,
-  solver = "fastlp",
-  parallel = FALSE,
-  ...
+  nthreads = 1L
 ) {
   assert_matrix(
     X,
@@ -160,7 +156,7 @@ fastclime.ZKL15 <- function(
     any.missing = FALSE
   )
   assert_numeric(X, finite = TRUE)
-  assert_flag(parallel)
+  assert_int(nthreads, lower = 1L)
 
   bigT <- nrow(X)
   bigN <- ncol(X)
@@ -180,39 +176,31 @@ fastclime.ZKL15 <- function(
 
   diag_N <- diag(bigN)
 
-  # Calculate penalty parameters if not provided
-  sigma_x <- apply(X, 2, sd)
-  Rho <- eigen(Sigma, only.values = TRUE)$values
-  rho_min <- max(min(Rho), 0.01)
-  R <- 1 / rho_min
+  # Compute theoretical defaults only when at least one tolerance is NULL.
+  if (is.null(lambda_1) || is.null(lambda_2) || is.null(lambda_3)) {
+    sigma_x <- apply(X, 2, sd)
+    Rho <- eigen(Sigma, only.values = TRUE)$values
+    rho_min <- max(min(Rho), 0.01)
+    R <- 1 / rho_min
 
-  a1 <- 2 *
-    pmax(16, 36 * sigma_x^4) *
-    (5 + 4 * exp(2) * pmax(4, 6 * sigma_x^2))^2
+    a1 <- 2 *
+      pmax(16, 36 * sigma_x^4) *
+      (5 + 4 * exp(2) * pmax(4, 6 * sigma_x^2))^2
+    a2 <- sqrt(3) * sigma_x / rho_min
+    a3 <- sqrt(2) * sigma_x / rho_min
 
-  a2 <- sqrt(3) * sigma_x / rho_min
-  a3 <- sqrt(2) * sigma_x / rho_min
-
-  if (is.null(lambda_1)) {
-    lambda_1 <- a1 * R * sqrt(log(bigN) / bigT)
-  }
-  if (length(lambda_1) == 1L) {
-    lambda_1 <- rep(lambda_1, bigN)
-  }
-
-  if (is.null(lambda_2)) {
-    lambda_2 <- a2 * sqrt(log(max(bigN, bigT)))
-  }
-  if (length(lambda_2) == 1L) {
-    lambda_2 <- rep(lambda_2, bigN)
+    default_lam1 <- a1 * R * sqrt(log(bigN) / bigT)
+    default_lam2 <- a2 * sqrt(log(max(bigN, bigT)))
+    default_lam3 <- a3 * sqrt(log(max(bigN, bigT)))
+  } else {
+    default_lam1 <- NULL
+    default_lam2 <- NULL
+    default_lam3 <- NULL
   }
 
-  if (is.null(lambda_3)) {
-    lambda_3 <- a3 * sqrt(log(max(bigN, bigT)))
-  }
-  if (length(lambda_3) == 1L) {
-    lambda_3 <- rep(lambda_3, bigN)
-  }
+  lambda_1 <- resolve_variant_lambda(lambda_1, default_lam1, bigN, "lambda_1")
+  lambda_2 <- resolve_variant_lambda(lambda_2, default_lam2, bigN, "lambda_2")
+  lambda_3 <- resolve_variant_lambda(lambda_3, default_lam3, bigN, "lambda_3")
 
   # fastlp is a MAXIMIZER, so to minimize L1 norm sum(beta_pos + beta_neg),
   # we maximize its negation: max -sum(beta_pos + beta_neg).
@@ -253,12 +241,7 @@ fastclime.ZKL15 <- function(
     return(col_res)
   }
 
-  map_fn <- if (parallel && requireNamespace("parallel", quietly = TRUE)) {
-    parallel::mclapply
-  } else {
-    lapply
-  }
-  results <- map_fn(seq_len(bigN), solve_col)
+  results <- map_CLIME_variant_cols(bigN, solve_col, nthreads)
 
   Omega <- do.call(cbind, lapply(results, `[[`, "beta_i"))
 

@@ -10,15 +10,12 @@ Function used to select the solution path for a given lambda
 }
 
 \usage{
-dantzig.selector(lambdalist, BETA0, lambda)
+dantzig.selector(object, lambda)
 }
 
 \arguments{
-  \item{lambdalist}{
-\code{lambdalist} is the length \code{validn} decrementing path of the lambda solution values. It is obtained from the \code{dantzig} function.
-}
-  \item{BETA0}{
-\code{BETA0} is a \code{d} by \code{validn} matrix where each column has an estimated regression coefficient vector given a given lambda interval. It is obtained from the \code{dantzig} function.
+  \item{object}{
+An object with S3 class \code{"dantzig"} returned by \code{\link{dantzig}}.
 }
   \item{lambda}{
 \code{lambda} is the lambda solution value the user wishes to estimate a regression coefficient vector with.
@@ -30,9 +27,7 @@ Finds the estimated regression coefficient vector associated with a given \code{
 }
 
 \value{
-\item{beta0}{
-\code{beta0} is the estimated regression coefficient vector for the given \code{lambda}.
-}
+Numeric regression coefficient vector for the given \code{lambda}.
 }
 
 \author{
@@ -45,14 +40,12 @@ Maintainer: Di Qi <dqi@princeton.edu>
 }
 
 \examples{
-
 # generate data
-a = dantzig.generator(n = 200, d = 100, sparsity = 0.1)
+sim_obj <- dantzig.generator(n = 200, d = 100, sparsity = 0.1)
 
 # regression coefficient estimation
-b = dantzig(a$X0, a$y, lambda = 0.1, nlambda = 100)
+dantzig_obj <- dantzig(sim_obj$X0, sim_obj$y, lambda = 0.1, nlambda = 100)
 
 # estimated regression coefficient vector
-c = dantzig.selector(b$lambdalist, b$BETA0, 15)
-
+beta_hat <- dantzig.selector(dantzig_obj, 15)
 }

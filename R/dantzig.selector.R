@@ -1,7 +1,16 @@
 #' @title Select Dantzig Selector Solution
-#' @description Selects the appropriate solution from the Dantzig selector path
+#' @description Selects the regression coefficient vector at a target
+#'   \code{lambda} from a \code{"dantzig"} path object.
+#' @param object A \code{"dantzig"} object returned by \code{\link{dantzig}}.
+#' @param lambda Nonnegative scalar numeric target regularization parameter.
+#' @return Numeric regression coefficient vector.
 #' @export
-dantzig.selector <- function(lambdalist, BETA0, lambda) {
+dantzig.selector <- function(object, lambda) {
+  assert_class(object, "dantzig")
+  assert_number(lambda, lower = 0, finite = TRUE)
+
+  BETA0 <- object$BETA0
+  lambdalist <- object$lambdalist
   assert_matrix(BETA0, mode = "numeric", min.cols = 1L, any.missing = FALSE)
   assert_numeric(
     lambdalist,
@@ -9,7 +18,6 @@ dantzig.selector <- function(lambdalist, BETA0, lambda) {
     finite = TRUE,
     any.missing = FALSE
   )
-  assert_number(lambda, lower = 0, finite = TRUE)
 
   n_steps <- length(lambdalist)
   col_idx <- if (lambdalist[n_steps] > lambda) {

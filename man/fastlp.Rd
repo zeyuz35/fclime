@@ -10,7 +10,7 @@ A generic linear programming solver using parametric simplex method
 }
 
 \usage{
-fastlp(obj,mat,rhs,lambda=0)
+fastlp(obj, mat, rhs, lambda = 0, verbose = FALSE)
 }
 
 \arguments{
@@ -25,6 +25,9 @@ The right hand side vector of the constraint with length m.
 }
   \item{lambda}{
 The parametric simplex method will stop when the calculated paramter is smaller than lambda. The default value is zero and it corresponds to the optimal value.
+}
+  \item{verbose}{
+Logical flag controlling completion messages. Defaults to \code{FALSE}.
 }
 }
 

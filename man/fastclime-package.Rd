@@ -29,5 +29,5 @@ Maintainer: Haotian Pang<hpang@princeton.edu>;
 }
 
 \seealso{
-\code{\link{fastclime.generator}}, \code{\link{fastclime}}, \code{\link{fastclime.plot}}, \code{\link{fastclime.selector}}, \code{\link{fastlp}}, \code{\link{paralp}}, \code{\link{dantzig}}, \code{\link{dantzig.selector}}, and \code{\link{dantzig.generator}}
+\code{\link{fastclime.generator}}, \code{\link{fastclime}}, \code{\link{plot.fastclime}}, \code{\link{fastclime.selector}}, \code{\link{fastlp}}, \code{\link{paralp}}, \code{\link{dantzig}}, \code{\link{dantzig.selector}}, and \code{\link{dantzig.generator}}
 }

@@ -6,17 +6,18 @@
 \usage{
 fastclime(
   x,
-  lambda.min = NULL,
-  nlambda = 50,
-  sparsity = TRUE,
-  nthreads = 1L,
   lambda_grid = "auto",
+  lambda_min = NULL,
+  nlambda = 50L,
+  max_steps = NULL,
+  sparsity = TRUE,
   symmetrize = !identical(lambda_grid, "pivot"),
   shared_floor = TRUE,
-  max_steps = NULL,
   max_nnz_per_col = "auto",
   stall_max = 50L,
-  stall_eps = 1e-12
+  stall_eps = 1e-12,
+  nthreads = 1L,
+  verbose = FALSE
 )
 }
 \arguments{
@@ -24,31 +25,33 @@ fastclime(
 sample covariance matrix. Symmetry is checked automatically to distinguish
 the two (\code{n} is the sample size and \code{d} is the dimension).}
 
-\item{lambda.min}{Optional smallest value of lambda to explore when
+\item{lambda_grid}{Path evaluation mode or explicit grid: \code{"auto"} (the
+default) builds a log-spaced grid of length \code{nlambda} from the exact
+off-diagonal activation threshold \eqn{\lambda_{\max}} down to
+\code{lambda_min}; a decreasing nonnegative numeric vector evaluates at
+those exact regularization values; \code{"pivot"} stores every raw simplex
+breakpoint visited across columns.}
+
+\item{lambda_min}{Optional smallest value of lambda to explore when
 \code{lambda_grid} is \code{"auto"} or \code{"pivot"}. Defaults to
 \code{NULL}, which selects a data-aware floor scaled to the off-diagonal
 activation threshold \eqn{\lambda_{\max}} and \eqn{\sqrt{\log d / n}} for
-data matrices. Ignored when a numeric \code{lambda_grid} is supplied.}
+data matrices. Ignored with a warning when a numeric \code{lambda_grid} is
+supplied.}
 
-\item{nlambda}{Number of grid points in \code{lambda_grid = "auto"} mode, or
-default per-column simplex pivot cap in \code{lambda_grid = "pivot"} mode.
-Defaults to \code{50}.}
+\item{nlambda}{Number of grid points in \code{lambda_grid = "auto"} mode.
+Defaults to \code{50L}. Ignored with a warning when \code{lambda_grid} is
+\code{"pivot"} or an explicit numeric vector; use \code{max_steps} to cap
+simplex pivots.}
+
+\item{max_steps}{Optional positive integer capping simplex pivots per column.
+Defaults to \code{NULL}, which uses \code{max(500L, 10L * G)} in grid mode
+(where \code{G = length(lambda_grid)}) and \code{500L} in \code{"pivot"}
+mode.}
 
 \item{sparsity}{Logical flag indicating whether to compute per-step
 off-diagonal sparsity along the path. Defaults to \code{TRUE}. Set to
 \code{FALSE} to omit \code{sparsity} (returned as \code{NULL}).}
-
-\item{nthreads}{Positive integer specifying the number of threads for
-column-level parallelization in the C solver. Defaults to \code{1L} (serial
-execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads
-on Unix/macOS builds without OpenMP.}
-
-\item{lambda_grid}{Path evaluation mode or explicit grid: \code{"auto"} (the
-default) builds a log-spaced grid of length \code{nlambda} from the exact
-off-diagonal activation threshold \eqn{\lambda_{\max}} down to
-\code{lambda.min}; a decreasing nonnegative numeric vector evaluates at
-those exact regularization values; \code{"pivot"} stores every raw simplex
-breakpoint visited across columns.}
 
 \item{symmetrize}{Logical flag controlling in-place Cai-Liu-Luo
 min-magnitude symmetrization (with upper-triangle tie break, matching
@@ -62,11 +65,6 @@ in \code{"pivot"} mode.}
 \code{max_nnz_per_col}, \code{stall_max}, or infeasibility), the shared
 floor is raised to \code{max(effective_floor, mu_clip)} so remaining
 columns abort once \code{mu <= effective_floor}.}
-
-\item{max_steps}{Optional positive integer capping simplex pivots per column.
-Defaults to \code{NULL}, which uses \code{max(500L, 10L * G)} in grid mode
-(where \code{G = length(lambda_grid)}) and \code{nlambda} in
-\code{"pivot"} mode.}
 
 \item{max_nnz_per_col}{Per-column nonzero support cap (\code{|val| > 1e-5}):
 \code{"auto"} (the default) caps at \code{nrow(x)} when \code{x} is a
@@ -82,22 +80,31 @@ limit \code{M}. A column terminates with status \code{"stall"} after
 
 \item{stall_eps}{Nonnegative numeric threshold for the zero-progress pivot
 detector. Defaults to \code{1e-12}.}
+
+\item{nthreads}{Positive integer specifying the number of threads for
+column-level parallelization in the C solver. Defaults to \code{1L} (serial
+execution). Uses OpenMP when compiled with OpenMP support, or POSIX threads
+on Unix/macOS builds without OpenMP.}
+
+\item{verbose}{Logical flag controlling completion messages. Defaults to
+\code{FALSE}.}
 }
 \value{
 An object with S3 class \code{"fastclime"}:
-\item{data}{Input \code{n} by \code{d} data matrix or \code{d} by \code{d}
-  sample covariance matrix.}
-\item{cov.input}{Indicator of whether the input was a covariance matrix.}
-\item{sigmahat}{Empirical covariance matrix (equals \code{data} when
-  \code{cov.input} is 1).}
-\item{maxnlambda}{Actual path length across all columns
+\item{cov_input}{Logical flag indicating whether the input was a covariance
+  matrix.}
+\item{d}{Graph dimension.}
+\item{n}{Number of observations when \code{cov_input} is \code{FALSE}, or
+  \code{NA_integer_} when \code{cov_input} is \code{TRUE}.}
+\item{sigmahat}{Empirical \code{d} by \code{d} covariance matrix.}
+\item{nlambda}{Actual path length across all columns
   (\code{length(lambda_grid)} in grid mode, or at most \code{max_steps} in
   \code{"pivot"} mode).}
-\item{lambdamtx}{A \code{maxnlambda} by \code{d} matrix of regularization
+\item{lambdamtx}{An \code{nlambda} by \code{d} matrix of regularization
   parameters per column.}
-\item{icovlist}{A \code{maxnlambda}-element list of \code{d} by \code{d}
+\item{icovlist}{An \code{nlambda}-element list of \code{d} by \code{d}
   precision matrices along the path.}
-\item{sparsity}{Numeric vector of length \code{maxnlambda} giving
+\item{sparsity}{Numeric vector of length \code{nlambda} giving
   off-diagonal sparsity at each path step when \code{sparsity = TRUE}, or
   \code{NULL} when \code{sparsity = FALSE}.}
 \item{lambda_grid}{The evaluated numeric grid vector in grid mode, or
@@ -141,7 +148,7 @@ fastclime_obj <- fastclime(sim_obj$data)
 plot(fastclime_obj, type = "graph")
 
 # Raw simplex pivot path with coef() / fastclime.selector()
-pivot_obj <- fastclime(sim_obj$data, 0.1, lambda_grid = "pivot")
+pivot_obj <- fastclime(sim_obj$data, lambda_grid = "pivot", lambda_min = 0.1)
 omega_hat <- coef(pivot_obj, lambda = 0.2)
 }
 }

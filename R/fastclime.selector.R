@@ -5,31 +5,41 @@
 # Version: 1.4.1
 
 #' @title Select Solution Path for Given Lambda
-#' @description Selects the appropriate solution from the computed path for a
-#'   given lambda value.
-#' @param lambdamtx A \code{maxnlambda} by \code{d} matrix of regularization
-#'   parameters returned by \code{\link{fastclime}}.
-#' @param icovlist A list of \code{d} by \code{d} precision matrices returned by
+#' @description Selects the precision matrix and optional sparse adjacency
+#'   matrix at a target regularization value \code{lambda} from a
+#'   \code{"fastclime"} path object.
+#' @param object A \code{"fastclime"} object returned by
 #'   \code{\link{fastclime}}.
-#' @param lambda Target regularization parameter.
-#' @param adaj Logical flag indicating whether to construct the sparse adjacency
-#'   matrix \code{adaj} and compute \code{sparsity}. Defaults to \code{TRUE}.
+#' @param lambda Nonnegative scalar numeric target regularization parameter.
+#' @param adj Logical flag indicating whether to construct the sparse adjacency
+#'   matrix \code{adj} and compute \code{sparsity}. Defaults to \code{TRUE}.
 #'   Set to \code{FALSE} to skip sparse matrix construction (returning
-#'   \code{adaj = NULL} and \code{sparsity = NULL}).
+#'   \code{adj = NULL} and \code{sparsity = NULL}).
+#' @return An object with S3 class \code{"fastclime.selector"} containing
+#'   \code{icov}, \code{adj}, and \code{sparsity}.
 #' @export
-fastclime.selector <- function(lambdamtx, icovlist, lambda, adaj = TRUE) {
-  assert_flag(adaj)
+fastclime.selector <- function(object, lambda, adj = TRUE) {
+  assert_class(object, "fastclime")
   assert_number(lambda, lower = 0, finite = TRUE)
+  assert_flag(adj)
 
-  n_dim <- ncol(icovlist[[1L]])
-  # Keep matrix shape when lambdamtx has a single row.
-  lambda_mat <- as.matrix(lambdamtx)
-  maxnlambda <- nrow(lambda_mat)
+  lambda_mat <- object$lambdamtx
+  icovlist <- object$icovlist
+  assert_matrix(
+    lambda_mat,
+    mode = "numeric",
+    min.rows = 1L,
+    min.cols = 1L,
+    any.missing = FALSE
+  )
+
+  n_path <- nrow(lambda_mat)
+  n_dim <- ncol(lambda_mat)
   icov <- matrix(0, n_dim, n_dim)
   threshold <- 1e-5
 
   seq_idx <- colSums(lambda_mat > lambda)
-  step_idx <- pmin(seq_idx + 1L, maxnlambda)
+  step_idx <- pmin(seq_idx + 1L, n_path)
 
   for (col_idx in seq_len(n_dim)) {
     icov[, col_idx] <- icovlist[[step_idx[col_idx]]][, col_idx]
@@ -37,26 +47,26 @@ fastclime.selector <- function(lambdamtx, icovlist, lambda, adaj = TRUE) {
 
   icov <- symmetrize_CLIME_min(icov)
 
-  if (adaj) {
+  if (adj) {
     icov_offdiag <- icov
     diag(icov_offdiag) <- 0
-    adaj_mat <- Matrix(abs(icov_offdiag) > threshold, sparse = TRUE) * 1
-    sparsity <- sum(adaj_mat) / (n_dim^2 - n_dim)
+    adj_mat <- Matrix(abs(icov_offdiag) > threshold, sparse = TRUE) * 1
+    sparsity <- sum(adj_mat) / (n_dim^2 - n_dim)
   } else {
-    adaj_mat <- NULL
+    adj_mat <- NULL
     sparsity <- NULL
   }
 
-  if (any(seq_idx >= maxnlambda)) {
+  if (any(seq_idx >= n_path)) {
     warning(
       paste0(
         "Some columns do not reach the required lambda!\n",
-        "You may want to increase lambda.min or use a larger nlambda."
+        "You may want to decrease lambda_min or use a larger max_steps."
       )
     )
   }
 
-  result <- list("icov" = icov, "adaj" = adaj_mat, "sparsity" = sparsity)
+  result <- list("icov" = icov, "adj" = adj_mat, "sparsity" = sparsity)
   class(result) <- "fastclime.selector"
 
   return(result)
@@ -70,6 +80,6 @@ fastclime.selector <- function(lambdamtx, icovlist, lambda, adaj = TRUE) {
 #' @method plot fastclime.selector
 #' @export
 plot.fastclime.selector <- function(x, ...) {
-  prec_mat <- if (!is.null(x$adaj)) x$adaj else x$icov
+  prec_mat <- if (!is.null(x$adj)) x$adj else x$icov
   return(plot_precision_graph(prec_mat))
 }

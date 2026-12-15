@@ -29,7 +29,10 @@
 #' \item{ptr}{External pointer to the C solver handle (automatically freed on
 #'   garbage collection, or explicitly via \code{\link{fastclime_free}}).}
 #' \item{d}{Graph dimension.}
-#' \item{cov.input}{Indicator of whether the input was a covariance matrix.}
+#' \item{n}{Number of observations when \code{cov_input} is \code{FALSE}, or
+#'   \code{NA_integer_} when \code{cov_input} is \code{TRUE}.}
+#' \item{cov_input}{Logical flag indicating whether the input was a covariance
+#'   matrix.}
 #' \item{sigmahat}{Empirical \code{d} by \code{d} covariance matrix.}
 #' \item{lambda_max}{Closed-form off-diagonal activation threshold
 #'   \eqn{\lambda_{\max}} above which solutions are diagonal-only.}
@@ -38,7 +41,7 @@
 #'   \code{\link{fastclime}}.
 #' @examples
 #' \dontrun{
-#' sim_obj <- fastclime.generator(n = 100, d = 20, verbose = FALSE)
+#' sim_obj <- fastclime.generator(n = 100, d = 20)
 #' state_obj <- fastclime_init(sim_obj$data, max_steps = 200L)
 #' step1 <- fastclime_step(state_obj, state_obj$lambda_max * 0.8)
 #' step2 <- fastclime_step(state_obj, state_obj$lambda_max * 0.4)
@@ -63,9 +66,9 @@ fastclime_init <- function(
     max_nnz_per_col = max_nnz_per_col,
     stall_max = stall_max,
     stall_eps = stall_eps,
-    cov_input = prepared$cov.input,
-    n_obs = nrow(prepared$data),
-    n_dim = ncol(prepared$data)
+    cov_input = prepared$cov_input,
+    n_obs = prepared$n,
+    n_dim = prepared$d
   )
 
   handle_ptr <- .Call(
@@ -82,8 +85,9 @@ fastclime_init <- function(
 
   state_obj <- list(
     ptr = handle_ptr,
-    d = ncol(prepared$sigma_input),
-    cov.input = prepared$cov.input,
+    d = prepared$d,
+    n = prepared$n,
+    cov_input = prepared$cov_input,
     sigmahat = prepared$sigma_input,
     lambda_max = compute_CLIME_lambda_max(prepared$sigma_input)
   )

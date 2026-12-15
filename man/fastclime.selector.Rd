@@ -10,30 +10,27 @@ Select the precision matrix and solution path for a given parameter lambda
 }
 
 \usage{
-fastclime.selector(lambdamtx, icovlist, lambda, adaj = TRUE)
+fastclime.selector(object, lambda, adj = TRUE)
 }
 
 \arguments{
-  \item{lambdamtx}{
-The sequence of regularization parameters for each column, it is a \code{maxnlambda} by \code{d} matrix.}
-
-  \item{icovlist}{
-A \code{maxnlambda} list of \code{d} by \code{d} precision matrices as an alternative graph path (numerical path) corresponding to \code{lambdamtx}. 
+  \item{object}{
+An object with S3 class \code{"fastclime"} returned by \code{\link{fastclime}}.
 }
   \item{lambda}{
-The user specified parameter lambda. The function will return the solution path corresponding to this value. Note \code{lambda} has to be larger than or equal to \code{lambda.min} input in fastclime.
+The user specified parameter lambda. The function will return the solution path corresponding to this value.
 }
-  \item{adaj}{
-Logical flag indicating whether to construct the sparse adjacency matrix \code{adaj} and compute \code{sparsity}. Defaults to \code{TRUE}. Set to \code{FALSE} to skip sparse matrix construction (returning \code{adaj = NULL} and \code{sparsity = NULL}).
+  \item{adj}{
+Logical flag indicating whether to construct the sparse adjacency matrix \code{adj} and compute \code{sparsity}. Defaults to \code{TRUE}. Set to \code{FALSE} to skip sparse matrix construction (returning \code{adj = NULL} and \code{sparsity = NULL}).
 }
 }
 
 \details{
-The output from \code{\link{fastclime}} stores a list of precision matrice and a matrix of parameters. This program will select the required solution path and precision matrix for a given parameter \code{lambda}.
+The output from \code{\link{fastclime}} stores a list of precision matrices and a matrix of parameters. This program selects and min-magnitude symmetrizes the precision matrix for a given parameter \code{lambda}.
 }
 
 \note{
-The function is able to estimate the precision matrices corresponding to all \code{lambda} values ranging from \code{1} to \code{lambda.min}, provided a large enough \code{nlambda} is used in \code{\link{fastclime}}. The function will give a message if the program could not find the solution path corresponding to the required \code{lamba}. The user may want to incease \code{nlambda} in \code{\link{fastclime}} in order to find the required solution path.
+The function warns if any column did not reach the requested \code{lambda}. Decreasing \code{lambda_min} or increasing \code{max_steps} in \code{\link{fastclime}} extends the path.
 }
 
 \value{
@@ -41,11 +38,11 @@ An object with S3 class "fastclime.selector" is returned:
  \item{icov}{
 The estimated precision matrix corresponding to \code{lambda}.
 }
-  \item{adaj}{
-The estimated graph path corresponding to \code{lambda}.
+  \item{adj}{
+The estimated sparse adjacency matrix corresponding to \code{lambda} (or \code{NULL} when \code{adj = FALSE}).
 }
   \item{sparsity}{
-The sparsity level of this estimated graph for this value of lambda.
+The sparsity level of this estimated graph for this value of lambda (or \code{NULL} when \code{adj = FALSE}).
 }
 
 }
@@ -60,11 +57,11 @@ Maintainer: Haotan Pang<hpang@princeton.edu>
 }
 
 \examples{
-#generate data
-L = fastclime.generator(n = 100, d = 20)
+# generate data
+L <- fastclime.generator(n = 100, d = 20)
 
-#graph path estimation
-out1 = fastclime(L$data,0.1)
-out2 = fastclime.selector(out1$lambdamtx, out1$icovlist,0.2)
-fastclime.plot(out2$adaj)
+# graph path estimation
+out1 <- fastclime(L$data, lambda_min = 0.1)
+out2 <- fastclime.selector(out1, lambda = 0.2)
+plot(out2)
 }

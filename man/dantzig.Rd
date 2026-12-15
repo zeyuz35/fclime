@@ -10,12 +10,12 @@ Implementation of the Primal Dual (i.e. Self Dual) Simplex Method on Dantzig sel
 }
 
 \usage{
-dantzig(X, y, lambda = 0.01, nlambda = 50)
+dantzig(X, y, lambda = 0.01, nlambda = 50L, verbose = FALSE)
 }
 
 \arguments{
  \item{X}{
-\code{x} is an \code{n} by \code{d} data matrix
+\code{X} is an \code{n} by \code{d} data matrix
 }
  \item{y}{
 \code{y} is a length \code{n} response vector
@@ -24,7 +24,10 @@ dantzig(X, y, lambda = 0.01, nlambda = 50)
 The parametric simplex method will stop when the calculated parameter is smaller than lambda. The default value is \code{0.01}.
 }
   \item{nlambda}{
- This is the number of the maximum path length one would like to achieve. The default length is 50.
+ This is the number of the maximum path length one would like to achieve. The default length is \code{50L}.
+}
+  \item{verbose}{
+Logical flag controlling completion messages. Defaults to \code{FALSE}.
 }
 }
 

@@ -9,7 +9,7 @@ fastclime.generator <- function(
   u = 0.1,
   g = NULL,
   prob = NULL,
-  verbose = TRUE
+  verbose = FALSE
 ) {
   graph <- match.arg(graph, c("random", "hub", "cluster", "band"))
   assert_int(n, lower = 2L)

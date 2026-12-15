@@ -1,12 +1,6 @@
 test_that("generator print and plot cover classes and restore par", {
   withr::local_seed(27935248)
-  sim_obj <- fastclime.generator(
-    n = 50,
-    d = 10,
-    graph = "band",
-    g = 2,
-    verbose = FALSE
-  )
+  sim_obj <- fastclime.generator(n = 50, d = 10, graph = "band", g = 2)
 
   expect_s3_class(sim_obj, "fastclime.generator")
   sim_lines <- capture.output(printed_sim <- print(sim_obj))
@@ -51,8 +45,8 @@ test_that("generator print and plot cover classes and restore par", {
 
 test_that("fastclime print and plot handle data, covariance, and zero lambda", {
   withr::local_seed(27935248)
-  sim_obj <- fastclime.generator(n = 50, d = 10, verbose = FALSE)
-  fastclime_data_obj <- suppressMessages(fastclime(sim_obj$data, 0.1))
+  sim_obj <- fastclime.generator(n = 50, d = 10)
+  fastclime_data_obj <- fastclime(sim_obj$data, lambda_min = 0.1)
 
   data_lines <- capture.output(printed_data <- print(fastclime_data_obj))
   expect_identical(printed_data, fastclime_data_obj)
@@ -60,7 +54,7 @@ test_that("fastclime print and plot handle data, covariance, and zero lambda", {
   expect_true(any(grepl("Graph dimension: 10", data_lines, fixed = TRUE)))
   expect_true(any(grepl("Sparsity range:", data_lines, fixed = TRUE)))
 
-  fastclime_cov_obj <- suppressMessages(fastclime(diag(5), 0.1))
+  fastclime_cov_obj <- fastclime(diag(5), lambda_min = 0.1)
   expect_output(
     print(fastclime_cov_obj),
     "Input: The Covariance Matrix",
@@ -87,11 +81,10 @@ test_that("fastclime print and plot handle data, covariance, and zero lambda", {
 
 test_that("graph plot S3 methods, print.dantzig, and coef methods work", {
   withr::local_seed(27935248)
-  sim_obj <- fastclime.generator(n = 60, d = 8, verbose = FALSE)
-  fastclime_obj <- suppressMessages(fastclime(sim_obj$data, nlambda = 10L))
+  sim_obj <- fastclime.generator(n = 60, d = 8)
+  fastclime_obj <- fastclime(sim_obj$data, nlambda = 10L)
   selector_obj <- fastclime.selector(
-    fastclime_obj$lambdamtx,
-    fastclime_obj$icovlist,
+    fastclime_obj,
     lambda = fastclime_obj$lambda_grid[5L]
   )
 
@@ -119,7 +112,7 @@ test_that("graph plot S3 methods, print.dantzig, and coef methods work", {
   # print.dantzig and coef.dantzig match dantzig.selector().
   X <- diag(3)
   y_vec <- c(2.0, -0.5, 1.2)
-  dantzig_obj <- suppressMessages(dantzig(X, y_vec, lambda = 0.1, nlambda = 20))
+  dantzig_obj <- dantzig(X, y_vec, lambda = 0.1, nlambda = 20)
   expect_output(
     printed_dantzig <- print(dantzig_obj),
     "Dantzig selector path"
@@ -127,16 +120,21 @@ test_that("graph plot S3 methods, print.dantzig, and coef methods work", {
   expect_identical(printed_dantzig, dantzig_obj)
   expect_equal(
     coef(dantzig_obj, lambda = 0.1),
-    dantzig.selector(dantzig_obj$lambdalist, dantzig_obj$BETA0, 0.1),
+    dantzig.selector(dantzig_obj, 0.1),
     tolerance = 1e-12
   )
 
-  # BK17 and ZKL15 S3 classes and print/coef/plot methods.
-  BK17_obj <- suppressMessages(
-    fastclime.BK17(sim_obj$data, lambda_1 = 0.2, lambda_2 = 2.5)
+  # BK17 and ZKL15 S3 classes, nthreads parity, and print/coef/plot methods.
+  BK17_obj <- fastclime.BK17(sim_obj$data, lambda_1 = 0.2, lambda_2 = 2.5)
+  BK17_par_obj <- fastclime.BK17(
+    sim_obj$data,
+    lambda_1 = 0.2,
+    lambda_2 = 2.5,
+    nthreads = 2L
   )
   expect_s3_class(BK17_obj, "fastclime.BK17")
   expect_false(inherits(BK17_obj, "fastclime"))
+  expect_equal(BK17_par_obj$Omega, BK17_obj$Omega, tolerance = 1e-12)
   expect_output(
     printed_BK17 <- print(BK17_obj),
     "fastclime.BK17 precision matrix estimate"
@@ -147,16 +145,22 @@ test_that("graph plot S3 methods, print.dantzig, and coef methods work", {
   expect_equal(omega_BK17_sym, t(omega_BK17_sym), tolerance = 1e-12)
   expect_null(plot(BK17_obj))
 
-  ZKL15_obj <- suppressMessages(
-    fastclime.ZKL15(
-      sim_obj$data,
-      lambda_1 = 0.2,
-      lambda_2 = 2.5,
-      lambda_3 = 1.0
-    )
+  ZKL15_obj <- fastclime.ZKL15(
+    sim_obj$data,
+    lambda_1 = 0.2,
+    lambda_2 = 2.5,
+    lambda_3 = 1.0
+  )
+  ZKL15_par_obj <- fastclime.ZKL15(
+    sim_obj$data,
+    lambda_1 = 0.2,
+    lambda_2 = 2.5,
+    lambda_3 = 1.0,
+    nthreads = 2L
   )
   expect_s3_class(ZKL15_obj, "fastclime.ZKL15")
   expect_false(inherits(ZKL15_obj, "fastclime"))
+  expect_equal(ZKL15_par_obj$Omega, ZKL15_obj$Omega, tolerance = 1e-12)
   expect_output(
     printed_ZKL15 <- print(ZKL15_obj),
     "fastclime.ZKL15 precision matrix estimate"

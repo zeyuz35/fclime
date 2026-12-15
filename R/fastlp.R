@@ -1,7 +1,7 @@
 #' @title Fast Linear Programming Solver
 #' @description Solves linear programming problems using the simplex method
 #' @export
-fastlp <- function(obj, mat, rhs, lambda = 0) {
+fastlp <- function(obj, mat, rhs, lambda = 0, verbose = FALSE) {
   assert_matrix(mat, mode = "numeric", any.missing = FALSE)
   assert_numeric(mat, finite = TRUE)
   n_rows <- nrow(mat)
@@ -10,6 +10,7 @@ fastlp <- function(obj, mat, rhs, lambda = 0) {
   assert_numeric(obj, len = n_cols, finite = TRUE, any.missing = FALSE)
   assert_numeric(rhs, len = n_rows, finite = TRUE, any.missing = FALSE)
   assert_number(lambda, finite = TRUE)
+  assert_flag(verbose)
 
   LP_out <- .C(
     "fastlp",
@@ -29,8 +30,8 @@ fastlp <- function(obj, mat, rhs, lambda = 0) {
 
   switch(
     as.character(status),
-    "0" = {
-      message("\roptimal solution found!       \n", appendLF = FALSE)
+    "0" = if (verbose) {
+      message("optimal solution found!")
       flush.console()
     },
     "1" = stop("The problem is infeasible!"),

@@ -2,7 +2,15 @@
 #' @description Solves parameterized linear programming problems using the
 #'   parametric simplex method
 #' @export
-paralp <- function(obj, mat, rhs, obj_bar, rhs_bar, lambda = 0) {
+paralp <- function(
+  obj,
+  mat,
+  rhs,
+  obj_bar,
+  rhs_bar,
+  lambda = 0,
+  verbose = FALSE
+) {
   assert_matrix(mat, mode = "numeric", any.missing = FALSE)
   assert_numeric(mat, finite = TRUE)
   n_rows <- nrow(mat)
@@ -25,6 +33,7 @@ paralp <- function(obj, mat, rhs, obj_bar, rhs_bar, lambda = 0) {
     any.missing = FALSE
   )
   assert_number(lambda, finite = TRUE)
+  assert_flag(verbose)
 
   LP_out <- .C(
     "paralp",
@@ -46,8 +55,8 @@ paralp <- function(obj, mat, rhs, obj_bar, rhs_bar, lambda = 0) {
 
   switch(
     as.character(status),
-    "0" = {
-      message("\roptimal solution found!       \n", appendLF = FALSE)
+    "0" = if (verbose) {
+      message("optimal solution found!")
       flush.console()
     },
     "1" = stop("The problem is infeasible!"),

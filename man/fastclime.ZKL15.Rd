@@ -10,9 +10,7 @@ fastclime.ZKL15(
   lambda_1 = 0.1,
   lambda_2 = NULL,
   lambda_3 = NULL,
-  solver = "fastlp",
-  parallel = FALSE,
-  ...
+  nthreads = 1L
 )
 }
 \arguments{
@@ -46,16 +44,9 @@ sample-mean constraint
 across all \eqn{N} columns. When \code{NULL} (default), computed per
 column as \eqn{a_{3,j} \sqrt{\log(\max(N, T))}} (see Details).}
 
-\item{solver}{Character scalar naming the linear programming solver.
-Defaults to \code{"fastlp"}. Currently reserved for future solver
-backends and ignored internally because all columns are solved with
-\code{\link{fastlp}}.}
-
-\item{parallel}{Logical scalar. When \code{TRUE} and the \pkg{parallel}
-package is available, solves the \eqn{N} column linear programs in
-parallel using \code{parallel::mclapply()}. Defaults to \code{FALSE}.}
-
-\item{...}{Additional arguments (currently unused).}
+\item{nthreads}{Positive integer specifying the number of worker processes
+for column-level parallelization via \code{parallel::mclapply()} on
+Unix/macOS builds. Defaults to \code{1L} (serial execution).}
 }
 \value{
 An object with S3 class \code{"fastclime.ZKL15"} (a list with three
@@ -143,9 +134,12 @@ recorded in \code{results[[j]]}.
 }
 \examples{
 set.seed(123)
-sim <- fastclime.generator(n = 60, d = 6, graph = "band", verbose = FALSE)
-ZKL15_obj <- suppressMessages(
-  fastclime.ZKL15(sim$data, lambda_1 = 0.2, lambda_2 = 2.5, lambda_3 = 1.0)
+sim <- fastclime.generator(n = 60, d = 6, graph = "band")
+ZKL15_obj <- fastclime.ZKL15(
+  sim$data,
+  lambda_1 = 0.2,
+  lambda_2 = 2.5,
+  lambda_3 = 1.0
 )
 dim(ZKL15_obj$Omega)
 max(abs(colSums(sim$data \%*\% ZKL15_obj$Omega)) / sqrt(nrow(sim$data)))
