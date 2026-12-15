@@ -83,6 +83,56 @@ test_that("fastclime and fastclime.selector validate inputs and flags", {
     fastclime(Sigma, nthreads = 1.5),
     "nthreads must be a single positive integer"
   )
+  expect_error(
+    fastclime(Sigma, lambda_grid = c(0.1, 0.5)),
+    "lambda_grid must be a decreasing numeric vector"
+  )
+  expect_error(
+    fastclime(Sigma, lambda_grid = c(0.5, -0.1)),
+    "lambda_grid must be a decreasing numeric vector"
+  )
+  expect_error(
+    fastclime(Sigma, symmetrize = NA),
+    "symmetrize must be a single logical"
+  )
+  expect_error(
+    fastclime(Sigma, shared_floor = NA),
+    "shared_floor must be a single logical"
+  )
+  expect_error(
+    fastclime(Sigma, max_nnz_per_col = 0),
+    "max_nnz_per_col must be NULL or a single positive integer"
+  )
+  expect_error(
+    fastclime(Sigma, stall_max = -1),
+    "stall_max must be a single nonnegative integer"
+  )
+  expect_error(
+    fastclime(Sigma, stall_eps = -1e-6),
+    "stall_eps must be a single nonnegative numeric"
+  )
+  expect_error(
+    fastclime_init(Sigma, max_steps = 0),
+    "max_steps must be a single positive integer"
+  )
+  expect_error(
+    fastclime_step(list(), 0.2),
+    "state must be a 'fastclime_state' object"
+  )
+  state_val <- fastclime_init(Sigma)
+  expect_error(
+    fastclime_step(state_val, -0.1),
+    "target_lambda must be a single nonnegative finite numeric value"
+  )
+  expect_error(
+    fastclime_step(state_val, 0.2, nthreads = 0),
+    "nthreads must be NULL or a single positive integer"
+  )
+  fastclime_free(state_val)
+  expect_error(
+    fastclime_free(list()),
+    "state must be a 'fastclime_state' object"
+  )
 
   expect_error(
     fastclime.selector(
