@@ -296,22 +296,18 @@ validate_CLIME_controls <- function(
 #'
 #' @seealso \code{\link{fastclime_init}}, \code{\link{fastclime_step}},
 #'   \code{\link{fastclime.BK17}}, \code{\link{fastclime.ZKL15}},
-#'   \code{\link{fastclime.generator}}, \code{\link{fastclime.plot}},
-#'   \code{\link{fastclime.selector}} and \code{\link{fastclime-package}}.
+#'   \code{\link{fastclime.generator}}, \code{\link{fastclime.selector}} and
+#'   \code{\link{fastclime-package}}.
 #' @examples
 #' \dontrun{
 #' sim_obj <- fastclime.generator(n = 100, d = 20)
 #' # Default automatic log-spaced grid starting at exact lambda_max
 #' fastclime_obj <- fastclime(sim_obj$data)
+#' plot(fastclime_obj, type = "graph")
 #'
-#' # Raw simplex pivot path for fastclime.selector()
+#' # Raw simplex pivot path with coef() / fastclime.selector()
 #' pivot_obj <- fastclime(sim_obj$data, 0.1, lambda_grid = "pivot")
-#' selector_obj <- fastclime.selector(
-#'   pivot_obj$lambdamtx,
-#'   pivot_obj$icovlist,
-#'   0.2
-#' )
-#' fastclime.plot(selector_obj$adaj)
+#' omega_hat <- coef(pivot_obj, lambda = 0.2)
 #' }
 #' @export
 fastclime <- function(
@@ -463,13 +459,147 @@ print.fastclime <- function(x, ...) {
   return(invisible(x))
 }
 
-#' Plot sparsity along a fastclime regularization path
+#' Element-wise min-magnitude symmetrization for CLIME matrices
+#'
+#' Applies Cai-Liu-Luo min-magnitude symmetrization with upper-triangle tie
+#' breaking. Entries where either side is `NA` remain `NA`.
+#'
+#' @param omega_mat Square numeric precision matrix.
+#'
+#' @return Symmetrized numeric matrix of the same dimensions.
+#' @keywords internal
+symmetrize_CLIME_min <- function(omega_mat) {
+  t_omega <- t(omega_mat)
+  abs_omega <- abs(omega_mat)
+  abs_t <- abs(t_omega)
+  swap_idx <- !is.na(abs_omega) &
+    !is.na(abs_t) &
+    (abs_omega > abs_t | (abs_omega == abs_t & lower.tri(omega_mat)))
+  omega_mat[swap_idx] <- t_omega[swap_idx]
+  omega_mat[is.na(omega_mat) | is.na(t_omega)] <- NA_real_
+  return(omega_mat)
+}
+
+#' Print summary for fixed-tolerance CLIME variant objects
+#'
+#' @param variant_obj A `"fastclime.BK17"` or `"fastclime.ZKL15"` object.
+#' @param label Display name for the variant.
+#'
+#' @return Invisibly returns `variant_obj`.
+#' @keywords internal
+print_CLIME_variant <- function(variant_obj, label) {
+  n_dim <- ncol(variant_obj$Omega)
+  statuses <- vapply(variant_obj$results, `[[`, character(1L), "status")
+  n_ok <- sum(statuses == "success")
+  cat(label, " precision matrix estimate\n", sep = "")
+  cat("  Dimension: ", n_dim, "\n", sep = "")
+  cat("  Solved columns: ", n_ok, " / ", n_dim, "\n", sep = "")
+  cat(
+    "  Tolerances: ",
+    paste(names(variant_obj$lambda), collapse = ", "),
+    "\n",
+    sep = ""
+  )
+  return(invisible(variant_obj))
+}
+
+#' Extract precision matrix from a fixed-tolerance CLIME variant object
+#'
+#' @param variant_obj A `"fastclime.BK17"` or `"fastclime.ZKL15"` object.
+#' @param symmetrize Scalar logical controlling min-magnitude symmetrization.
+#'
+#' @return Numeric `N x N` precision matrix.
+#' @keywords internal
+coef_CLIME_variant <- function(variant_obj, symmetrize = TRUE) {
+  assert_flag(symmetrize)
+  if (symmetrize) {
+    return(symmetrize_CLIME_min(variant_obj$Omega))
+  }
+  return(variant_obj$Omega)
+}
+
+#' Plot an undirected precision graph via igraph
+#'
+#' Renders the nonzero off-diagonal sparsity pattern of a precision or
+#' adjacency matrix as an undirected graph.
+#'
+#' @param prec_mat Numeric or sparse square precision/adjacency matrix.
+#'
+#' @return Invisibly returns `NULL`.
+#' @keywords internal
+plot_precision_graph <- function(prec_mat) {
+  diag(prec_mat) <- 0
+  adj_mat <- matrix(0, nrow(prec_mat), ncol(prec_mat))
+  adj_mat[] <- prec_mat != 0
+  igraph_obj <- graph_from_adjacency_matrix(
+    adj_mat,
+    mode = "undirected",
+    diag = FALSE
+  )
+  layout_grid <- layout_with_fr(igraph_obj)
+  # nolint start: undesirable_function_linter.
+  old_par <- par(mfrow = c(1, 1))
+  on.exit(par(old_par), add = TRUE)
+  # nolint end
+  plot(
+    igraph_obj,
+    layout = layout_grid,
+    edge.color = "gray50",
+    vertex.color = "red",
+    vertex.size = 2,
+    vertex.label = NA
+  )
+  return(invisible(NULL))
+}
+
+#' Extract precision matrix at a target lambda from a fastclime object
+#'
+#' Selects and min-magnitude symmetrizes the precision matrix estimate at
+#' \code{lambda} from a \code{"fastclime"} path object.
+#'
+#' @param object A \code{"fastclime"} object.
+#' @param lambda Nonnegative scalar numeric regularization parameter.
+#' @param ... Unused additional arguments.
+#'
+#' @return A symmetric \code{d} by \code{d} numeric precision matrix.
+#' @method coef fastclime
+#' @export
+coef.fastclime <- function(object, lambda, ...) {
+  sel_obj <- fastclime.selector(
+    object$lambdamtx,
+    object$icovlist,
+    lambda = lambda,
+    adaj = FALSE
+  )
+  return(sel_obj$icov)
+}
+
+#' Plot a fastclime regularization path or precision graph
+#'
+#' Plots either the sparsity curve along the regularization path
+#' (\code{type = "sparsity"}) or the estimated precision graph at step
+#' \code{index} (\code{type = "graph"}).
 #'
 #' @param x A \code{"fastclime"} object.
+#' @param type Plot type: \code{"sparsity"} (default) or \code{"graph"}.
+#' @param index Positive integer path step index used when
+#'   \code{type = "graph"}. Defaults to \code{x$maxnlambda}.
 #' @param ... Unused additional arguments.
 #' @return Invisibly returns \code{NULL}.
+#' @method plot fastclime
 #' @export
-plot.fastclime <- function(x, ...) {
+plot.fastclime <- function(
+  x,
+  type = c("sparsity", "graph"),
+  index = x$maxnlambda,
+  ...
+) {
+  type <- match.arg(type)
+  if (type == "graph") {
+    assert_int(index, lower = 1L, upper = x$maxnlambda)
+    return(plot_precision_graph(x$icovlist[[index]]))
+  }
+
   # Use the first column of lambdamtx for the x-axis, as lambdas are
   # mostly synchronized in the parametric path.
   lambda_seq <- x$lambdamtx[, 1]

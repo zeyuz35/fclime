@@ -18,9 +18,8 @@
 #'   \code{adaj = NULL} and \code{sparsity = NULL}).
 #' @export
 fastclime.selector <- function(lambdamtx, icovlist, lambda, adaj = TRUE) {
-  if (!is.logical(adaj) || length(adaj) != 1L || is.na(adaj)) {
-    stop("adaj must be a single logical value (TRUE or FALSE)")
-  }
+  assert_flag(adaj)
+  assert_number(lambda, lower = 0, finite = TRUE)
 
   n_dim <- ncol(icovlist[[1L]])
   # Keep matrix shape when lambdamtx has a single row.
@@ -36,13 +35,7 @@ fastclime.selector <- function(lambdamtx, icovlist, lambda, adaj = TRUE) {
     icov[, col_idx] <- icovlist[[step_idx[col_idx]]][, col_idx]
   }
 
-  # Element-wise min-magnitude symmetrization; break exact-magnitude ties
-  # deterministically via upper-triangle precedence so icov is always symmetric.
-  t_icov <- t(icov)
-  abs_icov <- abs(icov)
-  abs_t_icov <- abs(t_icov)
-  idx <- abs_icov > abs_t_icov | (abs_icov == abs_t_icov & lower.tri(icov))
-  icov[idx] <- t_icov[idx]
+  icov <- symmetrize_CLIME_min(icov)
 
   if (adaj) {
     icov_offdiag <- icov
@@ -67,4 +60,16 @@ fastclime.selector <- function(lambdamtx, icovlist, lambda, adaj = TRUE) {
   class(result) <- "fastclime.selector"
 
   return(result)
+}
+
+#' Plot the selected precision graph from a fastclime.selector object
+#'
+#' @param x A \code{"fastclime.selector"} object.
+#' @param ... Unused additional arguments.
+#' @return Invisibly returns \code{NULL}.
+#' @method plot fastclime.selector
+#' @export
+plot.fastclime.selector <- function(x, ...) {
+  prec_mat <- if (!is.null(x$adaj)) x$adaj else x$icov
+  return(plot_precision_graph(prec_mat))
 }

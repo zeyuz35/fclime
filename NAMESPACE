@@ -9,7 +9,7 @@ importFrom("checkmate",
            "assert_numeric",
            "test_int",
            "test_numeric")
-importFrom("grDevices", "dev.off", "gray.colors", "postscript")
+importFrom("grDevices", "gray.colors")
 importFrom("graphics", "par", "plot", "grid")
 importFrom("stats", "cor", "cov", "rbinom", "rnorm", "runif", "sd")
 importFrom("utils", "flush.console")
@@ -20,10 +20,8 @@ export(fastclime,
        fastclime.BK17,
        fastclime.ZKL15,
        fastclime.generator,
-       fastclime.plot,
        fastclime.selector,
        print.fastclime,plot.fastclime,
-       print.sim,plot.sim,
        fastlp,
        paralp,
        dantzig,
@@ -31,10 +29,21 @@ export(fastclime,
        dantzig.selector
        )
 
-S3method("print","sim")
-S3method("plot","sim")
+S3method("print","fastclime.generator")
+S3method("plot","fastclime.generator")
+S3method("print","dantzig.generator")
+S3method("print","dantzig")
+S3method("coef","dantzig")
+S3method("coef","fastclime")
 S3method("plot","fastclime")
 S3method("print","fastclime")
+S3method("plot","fastclime.selector")
+S3method("print","fastclime.BK17")
+S3method("plot","fastclime.BK17")
+S3method("coef","fastclime.BK17")
+S3method("print","fastclime.ZKL15")
+S3method("plot","fastclime.ZKL15")
+S3method("coef","fastclime.ZKL15")
 S3method("print","fastclime_state")
 
 

@@ -1,17 +1,21 @@
 #' @title Select Dantzig Selector Solution
 #' @description Selects the appropriate solution from the Dantzig selector path
 #' @export
-
 dantzig.selector <- function(lambdalist, BETA0, lambda) {
-  # if BETA0 dimensions do not match, throw error
-  if (length(lambdalist) != dim(BETA0)[2]) {
-    stop("BETA0 and lambdalist dimensions are incompatible \n")
-  }
+  assert_matrix(BETA0, mode = "numeric", min.cols = 1L, any.missing = FALSE)
+  assert_numeric(
+    lambdalist,
+    len = ncol(BETA0),
+    finite = TRUE,
+    any.missing = FALSE
+  )
+  assert_number(lambda, lower = 0, finite = TRUE)
 
-  if (lambdalist[length(lambdalist)] > lambda) {
-    beta0 <- BETA0[, length(lambdalist)]
+  n_steps <- length(lambdalist)
+  col_idx <- if (lambdalist[n_steps] > lambda) {
+    n_steps
   } else {
-    beta0 <- BETA0[, which.max(lambdalist <= lambda)]
+    which.max(lambdalist <= lambda)
   }
-  return(beta0)
+  return(BETA0[, col_idx])
 }

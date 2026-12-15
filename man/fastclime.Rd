@@ -138,15 +138,11 @@ high-dimensional quantile regression inference, see
 sim_obj <- fastclime.generator(n = 100, d = 20)
 # Default automatic log-spaced grid starting at exact lambda_max
 fastclime_obj <- fastclime(sim_obj$data)
+plot(fastclime_obj, type = "graph")
 
-# Raw simplex pivot path for fastclime.selector()
+# Raw simplex pivot path with coef() / fastclime.selector()
 pivot_obj <- fastclime(sim_obj$data, 0.1, lambda_grid = "pivot")
-selector_obj <- fastclime.selector(
-  pivot_obj$lambdamtx,
-  pivot_obj$icovlist,
-  0.2
-)
-fastclime.plot(selector_obj$adaj)
+omega_hat <- coef(pivot_obj, lambda = 0.2)
 }
 }
 \references{
@@ -162,8 +158,8 @@ of Machine Learning Research}, 15, 489-493.
 \seealso{
 \code{\link{fastclime_init}}, \code{\link{fastclime_step}},
   \code{\link{fastclime.BK17}}, \code{\link{fastclime.ZKL15}},
-  \code{\link{fastclime.generator}}, \code{\link{fastclime.plot}},
-  \code{\link{fastclime.selector}} and \code{\link{fastclime-package}}.
+  \code{\link{fastclime.generator}}, \code{\link{fastclime.selector}} and
+  \code{\link{fastclime-package}}.
 }
 \author{
 Haotian Pang, Han Liu and Robert Vanderbei \cr

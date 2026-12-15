@@ -38,7 +38,7 @@
 #'   \code{\link{fastclime}}.
 #' @examples
 #' \dontrun{
-#' sim_obj <- fastclime.generator(n = 100, d = 20, vis = FALSE, verbose = FALSE)
+#' sim_obj <- fastclime.generator(n = 100, d = 20, verbose = FALSE)
 #' state_obj <- fastclime_init(sim_obj$data, max_steps = 200L)
 #' step1 <- fastclime_step(state_obj, state_obj$lambda_max * 0.8)
 #' step2 <- fastclime_step(state_obj, state_obj$lambda_max * 0.4)

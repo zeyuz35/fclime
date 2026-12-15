@@ -1,82 +1,85 @@
-#-------------------------------------------------------------------------------#
-# Package: fastclime                                                            #
-# dantzig(): Dantzig Selector Function                                          #
-# Authors: Haotian Pang, Di Qi, Han Liu and Robert Vanderbei                    #
-# Emails: <hpang@princeton.edu>, <hanliu@princeton.edu> and <rvdb@princetonedu> #
-# Date: April 22nd 2016                                                           #
-# Version: 1.4.1					                                            #
-#-------------------------------------------------------------------------------#
-
 #' @title Dantzig Selector
 #' @description Computes the Dantzig selector for sparse regression
 #' @export
-
 dantzig <- function(X, y, lambda = 0.01, nlambda = 50) {
-  if (!is.matrix(X) || !is.numeric(X)) {
-    stop("X must be a numeric matrix")
-  }
-  if (!is.numeric(y) || !(is.vector(y) || (is.matrix(y) && ncol(y) == 1))) {
-    stop("y must be a numeric vector or one-column numeric matrix")
-  }
-  if (is.matrix(y) && ncol(y) == 1) {
-    y <- as.vector(y)
-  }
-  if (anyNA(X) || any(!is.finite(X)) || anyNA(y) || any(!is.finite(y))) {
-    stop("X and y must not contain NA, NaN, or Inf values")
-  }
-  if (length(y) != nrow(X)) {
-    stop("length(y) must equal nrow(X)")
-  }
-  if (!is.numeric(lambda) || length(lambda) != 1 || lambda < 0) {
-    stop("lambda must be a single nonnegative numeric value")
-  }
-  if (!is.numeric(nlambda) || length(nlambda) != 1 || nlambda < 1) {
-    stop("nlambda must be a single positive integer")
-  }
-  nlambda <- as.integer(nlambda)
+  assert_matrix(X, mode = "numeric", any.missing = FALSE)
+  assert_numeric(X, finite = TRUE)
+  y_vec <- if (is.matrix(y) && ncol(y) == 1L) drop(y) else y
+  assert_numeric(
+    y_vec,
+    len = nrow(X),
+    finite = TRUE,
+    any.missing = FALSE,
+    .var.name = "y"
+  )
+  assert_number(lambda, lower = 0, finite = TRUE)
+  assert_int(nlambda, lower = 1L)
 
   n0 <- nrow(X)
   d0 <- ncol(X)
-  BETA0 <- matrix(0, d0, nlambda)
-  lambdalist <- matrix(0, nlambda, 1)
-
   X2 <- crossprod(X)
-  Xy <- crossprod(X, y)
-  validn <- 0L
+  Xy <- crossprod(X, y_vec)
 
-  str <- .C(
+  dantzig_out <- .C(
     "dantzig",
     as.double(X2),
     as.double(Xy),
-    as.double(BETA0),
+    double(d0 * nlambda),
     as.integer(d0),
     as.double(lambda),
     as.integer(nlambda),
-    as.double(lambdalist),
-    as.integer(validn),
+    double(nlambda),
+    integer(1L),
     PACKAGE = "fastclime"
   )
 
-  rm(X2, Xy)
-  BETA0 <- matrix(unlist(str[3]), d0, nlambda)
-  lambdalist <- unlist(str[7])
-  validn <- unlist(str[8])
+  validn <- dantzig_out[[8L]]
+  BETA0 <- matrix(dantzig_out[[3L]], d0, nlambda)[,
+    seq_len(validn),
+    drop = FALSE
+  ]
+  lambdalist <- dantzig_out[[7L]][seq_len(validn)]
 
-  BETA0 <- BETA0[, seq_len(validn), drop = FALSE]
-  lambdalist <- lambdalist[seq_len(validn)]
   result <- list(
-    "X" = X,
-    "y" = y,
-    "BETA0" = BETA0,
-    "n0" = n0,
-    "d0" = d0,
-    "validn" = validn,
-    "lambdalist" = lambdalist
+    X = X,
+    y = y_vec,
+    BETA0 = BETA0,
+    n0 = n0,
+    d0 = d0,
+    validn = validn,
+    lambdalist = lambdalist
   )
 
   class(result) <- "dantzig"
   message("Done!                     \n", appendLF = FALSE)
   flush.console()
-
   return(result)
+}
+
+#' Print a dantzig object
+#'
+#' @param x A \code{"dantzig"} object.
+#' @param ... Unused additional arguments.
+#' @return Invisibly returns \code{x}.
+#' @method print dantzig
+#' @export
+print.dantzig <- function(x, ...) {
+  cat("Dantzig selector path\n")
+  cat("  Sample size: n =", x$n0, "\n")
+  cat("  Dimension: d =", x$d0, "\n")
+  cat("  Path length:", x$validn, "\n")
+  return(invisible(x))
+}
+
+#' Extract coefficient vector at a target lambda from a dantzig object
+#'
+#' @param object A \code{"dantzig"} object.
+#' @param lambda Nonnegative scalar numeric regularization parameter.
+#' @param ... Unused additional arguments.
+#'
+#' @return Numeric coefficient vector of length \code{object$d0}.
+#' @method coef dantzig
+#' @export
+coef.dantzig <- function(object, lambda, ...) {
+  return(dantzig.selector(object$lambdalist, object$BETA0, lambda))
 }

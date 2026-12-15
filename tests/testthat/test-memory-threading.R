@@ -43,7 +43,6 @@ test_that("fastclime handles carry-forward, 1-step, data.frame, and integers", {
     d = 12,
     graph = "cluster",
     g = 3,
-    vis = FALSE,
     verbose = FALSE
   )
 
@@ -146,7 +145,6 @@ test_that("fastclime sparsity matches formula and sparsity = FALSE skips", {
     n = 100,
     d = 15,
     graph = "random",
-    vis = FALSE,
     verbose = FALSE
   )
 
@@ -201,7 +199,6 @@ test_that("fastclime.selector adaj = FALSE and single-row paths work", {
     d = 15,
     graph = "band",
     g = 2,
-    vis = FALSE,
     verbose = FALSE
   )
   fastclime_obj <- suppressMessages(
@@ -255,7 +252,6 @@ test_that("fastclime multi-threaded execution matches serial results", {
     n = 150,
     d = 30,
     graph = "random",
-    vis = FALSE,
     verbose = FALSE
   )
 

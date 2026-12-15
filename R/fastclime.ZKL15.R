@@ -1,7 +1,5 @@
-#-------------------------------------------------------------------------------#
-# Package: fastclime                                                            #
-# fastclime.ZKL15(): ZKL15 CLIME variant                                        #
-#-------------------------------------------------------------------------------#
+# Package: fastclime
+# fastclime.ZKL15(): ZKL15 CLIME variant
 
 #' CLIME estimator with design and mean bounds (Zhao, Kolar and Liu, 2015)
 #'
@@ -105,7 +103,8 @@
 #' error, that column is filled with \code{NA} and the failure message is
 #' recorded in \code{results[[j]]}.
 #'
-#' @return A list with three components:
+#' @return An object with S3 class \code{"fastclime.ZKL15"} (a list with three
+#'   components):
 #' \describe{
 #'   \item{Omega}{Numeric \eqn{N \times N} unsymmetrized precision matrix
 #'     estimate whose \eqn{j}-th column is \eqn{\hat{\beta}_j} (or \code{NA}
@@ -153,12 +152,30 @@ fastclime.ZKL15 <- function(
   parallel = FALSE,
   ...
 ) {
-  # preliminary
+  assert_matrix(
+    X,
+    mode = "numeric",
+    min.rows = 2L,
+    min.cols = 1L,
+    any.missing = FALSE
+  )
+  assert_numeric(X, finite = TRUE)
+  assert_flag(parallel)
+
   bigT <- nrow(X)
   bigN <- ncol(X)
 
   if (is.null(Sigma)) {
-    Sigma <- (t(X) %*% X) / bigT
+    Sigma <- crossprod(X) / bigT
+  } else {
+    assert_matrix(
+      Sigma,
+      mode = "numeric",
+      nrows = bigN,
+      ncols = bigN,
+      any.missing = FALSE
+    )
+    assert_numeric(Sigma, finite = TRUE)
   }
 
   diag_N <- diag(bigN)
@@ -179,106 +196,71 @@ fastclime.ZKL15 <- function(
   if (is.null(lambda_1)) {
     lambda_1 <- a1 * R * sqrt(log(bigN) / bigT)
   }
-  if (length(lambda_1) == 1) {
+  if (length(lambda_1) == 1L) {
     lambda_1 <- rep(lambda_1, bigN)
   }
 
   if (is.null(lambda_2)) {
     lambda_2 <- a2 * sqrt(log(max(bigN, bigT)))
   }
-  if (length(lambda_2) == 1) {
+  if (length(lambda_2) == 1L) {
     lambda_2 <- rep(lambda_2, bigN)
   }
 
   if (is.null(lambda_3)) {
     lambda_3 <- a3 * sqrt(log(max(bigN, bigT)))
   }
-  if (length(lambda_3) == 1) {
+  if (length(lambda_3) == 1L) {
     lambda_3 <- rep(lambda_3, bigN)
   }
 
-  # Prepare objects for fastlp
   # fastlp is a MAXIMIZER, so to minimize L1 norm sum(beta_pos + beta_neg),
   # we maximize its negation: max -sum(beta_pos + beta_neg).
-  # Variables: x = [beta_pos; beta_neg] (length 2N)
-  obj <- rep(-1, 2 * bigN)
-
-  # Constraint matrices
-  # A %*% x <= b
-  # 1. Sigma(beta_pos - beta_neg) <= diag_N[ii,] + lambda_1[ii]
-  # 2. -Sigma(beta_pos - beta_neg) <= -diag_N[ii,] + lambda_1[ii]
-  # 3. X(beta_pos - beta_neg) <= lambda_2[ii]
-  # 4. -X(beta_pos - beta_neg) <= lambda_2[ii]
-  # 5. sum(X %*% beta)/sqrt(T) <= lambda_3[ii]
-  # 6. -sum(X %*% beta)/sqrt(T) <= lambda_3[ii]
+  obj_vec <- rep(-1, 2 * bigN)
 
   sumX_sqrtT <- colSums(X) / sqrt(bigT)
 
-  # Construct A (parts shared across columns)
   A_top <- rbind(Sigma, -Sigma)
   A_mid <- rbind(X, -X)
   A_bot <- rbind(sumX_sqrtT, -sumX_sqrtT)
-
   A <- rbind(
     cbind(A_top, -A_top),
     cbind(A_mid, -A_mid),
     cbind(A_bot, -A_bot)
   )
 
-  # Solve for each column
-  # We can use parallel if requested
-  if (parallel && requireNamespace("parallel", quietly = TRUE)) {
-    results <- parallel::mclapply(1:bigN, function(ii) {
-      # rhs for column ii
-      rhs <- c(
-        diag_N[ii, ] + lambda_1[ii],
-        -diag_N[ii, ] + lambda_1[ii],
-        rep(lambda_2[ii], 2 * bigT),
-        rep(lambda_3[ii], 2)
-      )
-
-      tryCatch(
-        {
-          opt <- fastlp(obj, A, rhs)
-          beta_i <- opt[1:bigN] - opt[(bigN + 1):(2 * bigN)]
-          return(list(beta_i = beta_i, status = "success"))
-        },
-        error = function(e) {
-          return(list(
-            beta_i = rep(NA, bigN),
-            status = "error",
-            message = e$message
-          ))
-        }
-      )
-    })
-  } else {
-    results <- lapply(1:bigN, function(ii) {
-      rhs <- c(
-        diag_N[ii, ] + lambda_1[ii],
-        -diag_N[ii, ] + lambda_1[ii],
-        rep(lambda_2[ii], 2 * bigT),
-        rep(lambda_3[ii], 2)
-      )
-
-      tryCatch(
-        {
-          opt <- fastlp(obj, A, rhs)
-          beta_i <- opt[1:bigN] - opt[(bigN + 1):(2 * bigN)]
-          return(list(beta_i = beta_i, status = "success"))
-        },
-        error = function(e) {
-          return(list(
-            beta_i = rep(NA, bigN),
-            status = "error",
-            message = e$message
-          ))
-        }
-      )
-    })
+  solve_col <- function(col_idx) {
+    rhs <- c(
+      diag_N[col_idx, ] + lambda_1[col_idx],
+      -diag_N[col_idx, ] + lambda_1[col_idx],
+      rep(lambda_2[col_idx], 2 * bigT),
+      rep(lambda_3[col_idx], 2)
+    )
+    col_res <- tryCatch(
+      {
+        opt <- fastlp(obj_vec, A, rhs)
+        beta_i <- opt[seq_len(bigN)] - opt[(bigN + 1L):(2L * bigN)]
+        list(beta_i = beta_i, status = "success")
+      },
+      error = function(err) {
+        return(list(
+          beta_i = rep(NA_real_, bigN),
+          status = "error",
+          message = err$message
+        ))
+      }
+    )
+    return(col_res)
   }
 
-  Omega <- do.call(cbind, lapply(results, function(x) x$beta_i))
+  map_fn <- if (parallel && requireNamespace("parallel", quietly = TRUE)) {
+    parallel::mclapply
+  } else {
+    lapply
+  }
+  results <- map_fn(seq_len(bigN), solve_col)
+
+  Omega <- do.call(cbind, lapply(results, `[[`, "beta_i"))
 
   ret_list <- list(
     Omega = Omega,
@@ -289,6 +271,45 @@ fastclime.ZKL15 <- function(
     ),
     results = results
   )
-
+  class(ret_list) <- "fastclime.ZKL15"
   return(ret_list)
+}
+
+#' Print a fastclime.ZKL15 object
+#'
+#' @param x A \code{"fastclime.ZKL15"} object.
+#' @param ... Unused additional arguments.
+#' @return Invisibly returns \code{x}.
+#' @method print fastclime.ZKL15
+#' @export
+print.fastclime.ZKL15 <- function(x, ...) {
+  return(print_CLIME_variant(x, "fastclime.ZKL15"))
+}
+
+#' Extract precision matrix from a fastclime.ZKL15 object
+#'
+#' @param object A \code{"fastclime.ZKL15"} object.
+#' @param symmetrize Logical flag controlling Cai-Liu-Luo min-magnitude
+#'   symmetrization. Defaults to \code{TRUE}.
+#' @param ... Unused additional arguments.
+#' @return Numeric \eqn{N \times N} precision matrix.
+#' @method coef fastclime.ZKL15
+#' @export
+coef.fastclime.ZKL15 <- function(object, symmetrize = TRUE, ...) {
+  return(coef_CLIME_variant(object, symmetrize = symmetrize))
+}
+
+#' Plot the precision graph of a fastclime.ZKL15 object
+#'
+#' @param x A \code{"fastclime.ZKL15"} object.
+#' @param symmetrize Logical flag controlling min-magnitude symmetrization
+#'   before extracting edges. Defaults to \code{TRUE}.
+#' @param ... Unused additional arguments.
+#' @return Invisibly returns \code{NULL}.
+#' @method plot fastclime.ZKL15
+#' @export
+plot.fastclime.ZKL15 <- function(x, symmetrize = TRUE, ...) {
+  prec_mat <- coef_CLIME_variant(x, symmetrize = symmetrize)
+  prec_mat[is.na(prec_mat)] <- 0
+  return(plot_precision_graph(prec_mat))
 }

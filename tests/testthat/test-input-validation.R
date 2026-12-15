@@ -4,7 +4,7 @@ test_that("dantzig.selector selects exact columns and guards dimensions", {
 
   expect_error(
     dantzig.selector(lambdalist, matrix(1:16, 4, 4), 0.2),
-    "BETA0 and lambdalist dimensions are incompatible"
+    "Assertion on 'lambdalist' failed"
   )
 
   # Above max lambda returns sparsest column (index 1).
@@ -19,14 +19,11 @@ test_that("dantzig.selector selects exact columns and guards dimensions", {
 
 test_that("dantzig validates dimensions and non-finite inputs", {
   X <- diag(4)
-  expect_error(dantzig(X, c(1, 2, 3)), "length\\(y\\) must equal nrow\\(X\\)")
+  expect_error(dantzig(X, c(1, 2, 3)), "Assertion on 'y' failed")
 
   X_na <- X
   X_na[1, 1] <- NA
-  expect_error(
-    dantzig(X_na, rep(1, 4)),
-    "X and y must not contain NA, NaN, or Inf values"
-  )
+  expect_error(dantzig(X_na, rep(1, 4)), "Assertion on 'X' failed")
 })
 
 test_that("fastlp and paralp validate finiteness, dimensions, and signs", {
@@ -34,31 +31,28 @@ test_that("fastlp and paralp validate finiteness, dimensions, and signs", {
   b_LP <- c(-1, -2, 1)
   c_LP <- c(-2, 3)
 
-  expect_error(
-    fastlp(c(NA, 3), A, b_LP),
-    "obj must be a finite numeric vector"
-  )
+  expect_error(fastlp(c(NA, 3), A, b_LP), "Assertion on 'obj' failed")
   A_inf <- A
   A_inf[1, 1] <- Inf
   expect_error(
     paralp(c_LP, A_inf, b_LP, c(1, 1), c(1, 1, 1)),
-    "mat must be a finite numeric matrix"
+    "Assertion on 'mat' failed"
   )
 
-  expect_error(fastlp(c_LP, A, c(-1, -2)), "Dimensions do not match!")
+  expect_error(fastlp(c_LP, A, c(-1, -2)), "Assertion on 'rhs' failed")
   expect_error(
     paralp(c_LP, A, b_LP, c(1, 1), c(1, 1)),
-    "Dimensions do not match!"
+    "Assertion on 'rhs_bar' failed"
   )
 
   # Isolate obj_bar < 0 and rhs_bar < 0 guards independently.
   expect_error(
     paralp(c_LP, A, b_LP, c(-1, 1), c(1, 1, 1)),
-    "The perturbation vector obj_bar and rhs_bar must be nonnegative"
+    "Assertion on 'obj_bar' failed"
   )
   expect_error(
     paralp(c_LP, A, b_LP, c(1, 1), c(-1, 1, 1)),
-    "The perturbation vector obj_bar and rhs_bar must be nonnegative"
+    "Assertion on 'rhs_bar' failed"
   )
 })
 
@@ -147,6 +141,6 @@ test_that("fastclime and fastclime.selector validate inputs and flags", {
       0.2,
       adaj = NA
     ),
-    "adaj must be a single logical"
+    "Assertion on 'adaj' failed"
   )
 })

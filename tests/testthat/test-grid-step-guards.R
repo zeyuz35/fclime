@@ -65,7 +65,6 @@ test_that("grid mode satisfies feasibility, symmetrization, memory, threads", {
     d = 25,
     graph = "cluster",
     g = 3,
-    vis = FALSE,
     verbose = FALSE
   )
   grid_vec <- seq(0.8, 0.15, length.out = 6L)
@@ -215,7 +214,6 @@ test_that("incremental fastclime_step matches grid mode with zero restarts", {
     n = 100,
     d = 20,
     graph = "random",
-    vis = FALSE,
     verbose = FALSE
   )
   grid_vec <- c(1.2, 1.0, 0.6, 0.4, 0.25, 0.15)

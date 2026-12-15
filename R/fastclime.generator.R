@@ -1,30 +1,25 @@
-#-------------------------------------------------------------------------------#
-# Package: fastclime                                                            #
-# fastclime.generator(): Data generator                                         #
-# Authors: Haotian Pang, Han Liu and Robert Vanderbei                           #
-# Emails: <hpang@princeton.edu>, <hanliu@princeton.edu> and <rvdb@princetonedu> #
-# Date: April 22nd 2016                                                         #
-# Version: 1.4.1					                                            #
-#-------------------------------------------------------------------------------#
-
 #' @title Data Generator for Fastclime
 #' @description Generates synthetic data for testing fastclime
 #' @export
-
-## Main function
 fastclime.generator <- function(
   n = 200,
   d = 50,
   graph = "random",
-  v = NULL,
-  u = NULL,
+  v = 0.3,
+  u = 0.1,
   g = NULL,
   prob = NULL,
-  vis = FALSE,
   verbose = TRUE
 ) {
-  # Note: Removed manual gc() calls as they severely degrade performance.
-  gcinfo(FALSE)
+  graph <- match.arg(graph, c("random", "hub", "cluster", "band"))
+  assert_int(n, lower = 2L)
+  assert_int(d, lower = 2L)
+  assert_number(v, finite = TRUE)
+  assert_number(u, finite = TRUE)
+  assert_int(g, lower = 1L, null.ok = TRUE)
+  assert_number(prob, lower = 0, upper = 1, finite = TRUE, null.ok = TRUE)
+  assert_flag(verbose)
+
   if (verbose) {
     message(
       "Generating data from the multivariate normal distribution with the ",
@@ -32,160 +27,81 @@ fastclime.generator <- function(
       " graph structure...."
     )
   }
-  if (is.null(g)) {
-    g <- 1
-    if (graph == "hub" || graph == "cluster") {
-      if (d > 40) {
-        g <- ceiling(d / 20)
-      }
-      if (d <= 40) g <- 2
-    }
+
+  n_groups <- if (!is.null(g)) {
+    g
+  } else if (graph %in% c("hub", "cluster")) {
+    if (d > 40L) ceiling(d / 20) else 2L
+  } else {
+    1L
   }
 
-  if (graph == "random") {
-    if (is.null(prob)) {
-      prob <- min(1, 3 / d)
-    }
-    prob <- sqrt(prob / 2) *
-      (prob < 0.5) +
-      (1 - sqrt(0.5 - 0.5 * prob)) * (prob >= 0.5)
-  }
+  # Partition variables into balanced groups for hub/cluster topologies.
+  g_large <- d %% n_groups
+  g_small <- n_groups - g_large
+  n_small <- floor(d / n_groups)
+  group_sizes <- c(rep(n_small, g_small), rep(n_small + 1L, g_large))
+  group_idx <- rep(seq_len(n_groups), group_sizes)
 
-  if (graph == "cluster") {
-    if (is.null(prob)) {
-      if (d / g > 30) {
-        prob <- 0.3
-      }
-      if (d / g <= 30) prob <- min(1, 6 * g / d)
-    }
-    prob <- sqrt(prob / 2) *
-      (prob < 0.5) +
-      (1 - sqrt(0.5 - 0.5 * prob)) * (prob >= 0.5)
-  }
-
-  # parition variables into groups
-  g.large <- d %% g
-  g.small <- g - g.large
-  n.small <- floor(d / g)
-  n.large <- n.small + 1
-  g.list <- c(rep(n.small, g.small), rep(n.large, g.large))
-  g.ind <- rep(c(1:g), g.list)
-  rm(g.large, g.small, n.small, n.large, g.list)
-
-  # build the graph structure
   theta <- matrix(0, d, d)
-  if (graph == "band") {
-    if (is.null(u)) {
-      u <- 0.1
+  switch(
+    graph,
+    band = {
+      for (step_idx in seq_len(n_groups)) {
+        diag(theta[seq_len(d - step_idx), (1L + step_idx):d]) <- 1
+        diag(theta[(1L + step_idx):d, seq_len(d - step_idx)]) <- 1
+      }
+    },
+    cluster = {
+      edge_prob <- if (!is.null(prob)) {
+        prob
+      } else if (d / n_groups > 30) {
+        0.3
+      } else {
+        min(1, 6 * n_groups / d)
+      }
+      thresh <- tri_edge_threshold(edge_prob)
+      for (grp_id in seq_len(n_groups)) {
+        members <- which(group_idx == grp_id)
+        n_mem <- length(members)
+        draw_mat <- matrix(runif(n_mem^2, 0, 0.5), n_mem, n_mem)
+        draw_mat <- draw_mat + t(draw_mat)
+        theta[members, members][draw_mat < thresh] <- 1
+      }
+    },
+    hub = {
+      for (grp_id in seq_len(n_groups)) {
+        members <- which(group_idx == grp_id)
+        theta[members[1L], members] <- 1
+        theta[members, members[1L]] <- 1
+      }
+    },
+    random = {
+      edge_prob <- if (!is.null(prob)) prob else min(1, 3 / d)
+      thresh <- tri_edge_threshold(edge_prob)
+      draw_mat <- matrix(runif(d^2, 0, 0.5), d, d)
+      draw_mat <- draw_mat + t(draw_mat)
+      theta[draw_mat < thresh] <- 1
     }
-    if (is.null(v)) {
-      v <- 0.3
-    }
-    for (i in 1:g) {
-      diag(theta[1:(d - i), (1 + i):d]) <- 1
-      diag(theta[(1 + i):d, 1:(d - i)]) <- 1
-    }
-  }
-  if (graph == "cluster") {
-    if (is.null(u)) {
-      u <- 0.1
-    }
-    if (is.null(v)) {
-      v <- 0.3
-    }
-    for (i in 1:g) {
-      tmp <- which(g.ind == i)
-      tmp2 <- matrix(runif(length(tmp)^2, 0, 0.5), length(tmp), length(tmp))
-      tmp2 <- tmp2 + t(tmp2)
-      theta[tmp, tmp][tmp2 < prob] <- 1
-      rm(tmp, tmp2)
-    }
-  }
-  if (graph == "hub") {
-    if (is.null(u)) {
-      u <- 0.1
-    }
-    if (is.null(v)) {
-      v <- 0.3
-    }
-    for (i in 1:g) {
-      tmp <- which(g.ind == i)
-      theta[tmp[1], tmp] <- 1
-      theta[tmp, tmp[1]] <- 1
-      rm(tmp)
-    }
-  }
-  if (graph == "random") {
-    if (is.null(u)) {
-      u <- 0.1
-    }
-    if (is.null(v)) {
-      v <- 0.3
-    }
-
-    tmp <- matrix(runif(d^2, 0, 0.5), d, d)
-    tmp <- tmp + t(tmp)
-    theta[tmp < prob] <- 1
-    #theta[tmp >= tprob] = 0
-    rm(tmp)
-  }
+  )
 
   diag(theta) <- 0
   omega <- theta * v
 
-  # make omega positive definite and standardized
+  # Make omega positive definite and standardize the covariance diagonal to 1.
   diag(omega) <- abs(min(eigen(omega)$values)) + 0.1 + u
-  sigma <- cov2cor(solve(omega))
+  sigma <- stats::cov2cor(solve(omega))
   omega <- solve(sigma)
 
-  # generate multivariate normal data
-  x <- mvrnorm(n, rep(0, d), sigma)
+  sim_data <- mvrnorm(n, rep(0, d), sigma)
+  sigmahat <- cov(sim_data) * (1 - 1 / n)
 
-  sigmahat <- cov(x) * (1 - 1 / n)
-
-  # graph and covariance visulization
-  if (vis == TRUE) {
-    old_par <- par(
-      mfrow = c(2, 2),
-      pty = "s",
-      omi = c(0.3, 0.3, 0.3, 0.3),
-      mai = c(0.3, 0.3, 0.3, 0.3)
-    )
-    on.exit(par(old_par), add = TRUE)
-
-    image(theta, col = gray.colors(256), main = "Adjacency Matrix")
-
-    image(
-      sigma,
-      col = gray.colors(256),
-      main = "Covariance Matrix"
-    )
-    g <- graph_from_adjacency_matrix(theta, mode = "undirected", diag = FALSE)
-    layout.grid <- layout_with_fr(g)
-
-    plot(
-      g,
-      layout = layout.grid,
-      edge.color = 'gray50',
-      vertex.color = "red",
-      vertex.size = 3,
-      vertex.label = NA,
-      main = "Graph Pattern"
-    )
-
-    image(
-      sigmahat,
-      col = gray.colors(256),
-      main = "Empirical Matrix"
-    )
-  }
   if (verbose) {
     message("done.")
   }
-  rm(vis, verbose)
 
   sim <- list(
-    data = x,
+    data = sim_data,
     sigma = sigma,
     sigmahat = sigmahat,
     omega = omega,
@@ -193,39 +109,55 @@ fastclime.generator <- function(
     sparsity = sum(theta) / (d * (d - 1)),
     graph.type = graph
   )
-  class(sim) <- "sim"
+  class(sim) <- "fastclime.generator"
   return(sim)
 }
 
-#' @export
-print.sim <- function(x, ...) {
-  if (!is.null(x$graph.type)) {
-    cat("Simulated data generated by fastclime.generator()\n")
-    cat("Sample size: n =", nrow(x$data), "\n")
-    cat("Dimension: d =", ncol(x$data), "\n")
-    cat("Graph type =", x$graph.type, "\n")
-    cat(
-      "Sparsity level:",
-      round(sum(x$theta) / ncol(x$data) / (ncol(x$data) - 1), 4),
-      "\n"
-    )
-  } else if (!is.null(x$X0)) {
-    cat("Simulated data generated by dantzig.generator()\n")
-    cat("Sample size: n =", nrow(x$X0), "\n")
-    cat("Dimension: d =", ncol(x$X0), "\n")
-    cat("True sparsity:", x$s, "\n")
-  } else {
-    cat("Simulated data\n")
+#' Convert edge probability to symmetric triangular-sum threshold
+#'
+#' Maps target edge probability `edge_prob` to threshold `t` such that
+#' `P(U1 + U2 < t) = edge_prob` for independent `Uniform(0, 0.5)` draws.
+#'
+#' @param edge_prob Scalar numeric in `[0, 1]`.
+#'
+#' @return Scalar numeric threshold in `[0, 1]`.
+#' @keywords internal
+tri_edge_threshold <- function(edge_prob) {
+  if (edge_prob < 0.5) {
+    return(sqrt(edge_prob / 2))
   }
-  invisible(x)
+  return(1 - sqrt(0.5 - 0.5 * edge_prob))
 }
 
+#' Print a fastclime.generator object
+#'
+#' @param x A \code{"fastclime.generator"} object.
+#' @param ... Unused additional arguments.
+#' @return Invisibly returns \code{x}.
+#' @method print fastclime.generator
 #' @export
-plot.sim <- function(x, ...) {
-  if (is.null(x$theta)) {
-    stop("plot.sim can only plot output from fastclime.generator")
-  }
-  gcinfo(FALSE)
+print.fastclime.generator <- function(x, ...) {
+  cat("Simulated data generated by fastclime.generator()\n")
+  cat("Sample size: n =", nrow(x$data), "\n")
+  cat("Dimension: d =", ncol(x$data), "\n")
+  cat("Graph type =", x$graph.type, "\n")
+  cat(
+    "Sparsity level:",
+    round(sum(x$theta) / ncol(x$data) / (ncol(x$data) - 1), 4),
+    "\n"
+  )
+  return(invisible(x))
+}
+
+#' Plot a fastclime.generator object
+#'
+#' @param x A \code{"fastclime.generator"} object.
+#' @param ... Unused additional arguments.
+#' @return Invisibly returns \code{NULL}.
+#' @method plot fastclime.generator
+#' @export
+plot.fastclime.generator <- function(x, ...) {
+  # nolint start: undesirable_function_linter.
   old_par <- par(
     mfrow = c(2, 2),
     pty = "s",
@@ -233,24 +165,35 @@ plot.sim <- function(x, ...) {
     mai = c(0.3, 0.3, 0.3, 0.3)
   )
   on.exit(par(old_par), add = TRUE)
-  image(as.matrix(x$theta), col = gray.colors(256), main = "Adjacency Matrix")
-  image(x$sigma, col = gray.colors(256), main = "Covariance Matrix")
-  g <- graph_from_adjacency_matrix(x$theta, mode = "undirected", diag = FALSE)
-  layout.grid <- layout_with_fr(g)
+  # nolint end
 
+  theta_dense <- matrix(0, nrow(x$theta), ncol(x$theta))
+  theta_dense[] <- x$theta
+  graphics::image(
+    theta_dense,
+    col = gray.colors(256),
+    main = "Adjacency Matrix"
+  )
+  graphics::image(x$sigma, col = gray.colors(256), main = "Covariance Matrix")
+  igraph_obj <- graph_from_adjacency_matrix(
+    x$theta,
+    mode = "undirected",
+    diag = FALSE
+  )
+  layout_grid <- layout_with_fr(igraph_obj)
   plot(
-    g,
-    layout = layout.grid,
-    edge.color = 'gray50',
+    igraph_obj,
+    layout = layout_grid,
+    edge.color = "gray50",
     vertex.color = "red",
     vertex.size = 3,
     vertex.label = NA,
     main = "Graph Pattern"
   )
-
-  image(
+  graphics::image(
     x$sigmahat,
     col = gray.colors(256),
     main = "Empirical Covariance Matrix"
   )
+  return(invisible(NULL))
 }

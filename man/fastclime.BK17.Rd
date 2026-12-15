@@ -49,7 +49,8 @@ parallel using \code{parallel::mclapply()}. Defaults to \code{FALSE}.}
 \item{...}{Additional arguments (currently unused).}
 }
 \value{
-A list with three components:
+An object with S3 class \code{"fastclime.BK17"} (a list with three
+  components):
 \describe{
   \item{Omega}{Numeric \eqn{N \times N} unsymmetrized precision matrix
     estimate whose \eqn{j}-th column is \eqn{\hat{\beta}_j} (or \code{NA}

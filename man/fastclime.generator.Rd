@@ -10,8 +10,8 @@ Implements the data generation from multivariate normal distributions with diffe
 }
 
 \usage{
-fastclime.generator(n = 200, d = 50, graph = "random", v = NULL, u = NULL, 
-g = NULL, prob = NULL, vis = FALSE, verbose = TRUE)
+fastclime.generator(n = 200, d = 50, graph = "random", v = 0.3, u = 0.1,
+g = NULL, prob = NULL, verbose = TRUE)
 }
 
 \arguments{
@@ -36,9 +36,6 @@ For \code{"cluster"} or \code{"hub"} graph, \code{g} is the number of hubs or cl
   \item{prob}{
 For \code{"random"} graph, it is the probability that a pair of nodes has an edge. The default value is \code{3/d}. For \code{"cluster"} graph, it is the probability that a pair of nodes has an edge in each cluster. The default value is \code{6*g/d} if \code{d/g <= 30} and \code{0.3} if \code{d/g > 30}. NOT applicable to \code{"hub"} or \code{"band"} graphs.
 }
-  \item{vis}{
-Visualize the adjacency matrix of the true graph structure, the graph pattern, the covariance matrix and the empirical covariance matrix. The default value is \code{FALSE}
-}
   \item{verbose}{
 If \code{verbose = FALSE}, tracing information printing is disabled. The default value is \code{TRUE}.
 }
@@ -55,7 +52,7 @@ The adjacency matrix \code{theta} has all diagonal elements equal to \code{0}. T
 }
 
 \value{
-An object with S3 class "sim" is returned:
+An object with S3 class "fastclime.generator" is returned:
 \item{data}{
 The \code{n} by \code{d} matrix for the generated data
 }
@@ -88,15 +85,19 @@ L = fastclime.generator(graph = "band", g = 3)
 plot(L)
 
 ## random sparse graph
-L = fastclime.generator(vis = TRUE)
+L = fastclime.generator()
+plot(L)
 
 ## random dense graph
-L = fastclime.generator(prob = 0.5, vis = TRUE)
+L = fastclime.generator(prob = 0.5)
+plot(L)
 
 ## hub graph with 6 hubs
-L = fastclime.generator(graph = "hub", g = 6, vis = TRUE)
+L = fastclime.generator(graph = "hub", g = 6)
+plot(L)
 
-## hub graph with 8 clusters
-L = fastclime.generator(graph = "cluster", g = 8, vis = TRUE)
+## cluster graph with 8 clusters
+L = fastclime.generator(graph = "cluster", g = 8)
+plot(L)
 
 }

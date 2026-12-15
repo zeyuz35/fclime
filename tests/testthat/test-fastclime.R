@@ -31,7 +31,6 @@ test_that("generators satisfy topology, inverse, support, and noiseless laws", {
     d = 8,
     graph = "band",
     g = 2,
-    vis = FALSE,
     verbose = FALSE
   )
   idx <- seq_len(8L)
@@ -55,7 +54,6 @@ test_that("generators satisfy topology, inverse, support, and noiseless laws", {
     d = 8,
     graph = "hub",
     g = 2,
-    vis = FALSE,
     verbose = FALSE
   )
   expected_hub <- matrix(0, 8, 8)
@@ -71,7 +69,6 @@ test_that("generators satisfy topology, inverse, support, and noiseless laws", {
     d = 8,
     graph = "cluster",
     g = 2,
-    vis = FALSE,
     verbose = FALSE
   )
   expect_equal(sum(abs(cluster_obj$theta[1:4, 5:8])), 0)
@@ -84,7 +81,6 @@ test_that("generators satisfy topology, inverse, support, and noiseless laws", {
     d = 12,
     graph = "random",
     prob = 0.3,
-    vis = FALSE,
     verbose = FALSE
   )
   expect_equal(diag(random_obj$theta), rep(0, 12))
@@ -231,7 +227,7 @@ test_that("fastclime recovers 2x2 coupled CLIME path and negative edges", {
 
 test_that("fastclime satisfies path-wide CLIME feasibility", {
   withr::local_seed(27935248)
-  sim_obj <- fastclime.generator(n = 100, d = 20, vis = FALSE, verbose = FALSE)
+  sim_obj <- fastclime.generator(n = 100, d = 20, verbose = FALSE)
 
   fastclime_obj <- suppressMessages(
     fastclime(sim_obj$data, 0.1, lambda_grid = "pivot")
@@ -271,7 +267,7 @@ test_that("fastclime satisfies path-wide CLIME feasibility", {
   expect_true(all(diag(fastclime_selector_obj$icov) > 0))
 
   # High-dimensional rank-deficient regime (n < d).
-  sim_hd <- fastclime.generator(n = 25, d = 40, vis = FALSE, verbose = FALSE)
+  sim_hd <- fastclime.generator(n = 25, d = 40, verbose = FALSE)
   fastclime_hd <- suppressMessages(
     fastclime(
       sim_hd$data,
