@@ -43,6 +43,9 @@
 ^\.lintr$
 ^air\.toml$
 ^\.clang-format$
+^\.clang-tidy$
+^\.cppcheck-suppressions$
+^Makefile$
 ^\.rumdl\.toml$
 ^\.rumdl_cache$
 (^|/)AGENTS\.md$

@@ -1,0 +1,7 @@
+# R/OpenMP/POSIX system headers are not parsed by cppcheck.
+missingIncludeSystem
+unmatchedSuppression
+
+# Legacy Vanderbei C89 signatures and loop declarations.
+constParameterPointer
+variableScope
