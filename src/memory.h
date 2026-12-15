@@ -17,9 +17,17 @@
 #define FC_THREAD_LOCAL
 #endif
 
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define FC_NORETURN _Noreturn
+#elif defined(__GNUC__) || defined(__clang__)
+#define FC_NORETURN __attribute__((noreturn))
+#else
+#define FC_NORETURN
+#endif
+
 extern FC_THREAD_LOCAL jmp_buf *fc_oom_jmp_buf;
 
-static inline void fc_oom_fail(const char *msg) {
+static inline FC_NORETURN void fc_oom_fail(const char *msg) {
     if (fc_oom_jmp_buf != NULL) {
         longjmp(*fc_oom_jmp_buf, 1);
     }

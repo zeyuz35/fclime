@@ -5,6 +5,9 @@ importFrom("graphics", "par", "plot", "grid")
 importFrom("stats", "cor", "cov", "rbinom", "rnorm", "runif", "sd")
 importFrom("utils", "flush.console")
 export(fastclime,
+       fastclime_init,
+       fastclime_step,
+       fastclime_free,
        fastclime.BK17,
        fastclime.ZKL15,
        fastclime.generator,
@@ -23,5 +26,6 @@ S3method("print","sim")
 S3method("plot","sim")
 S3method("plot","fastclime")
 S3method("print","fastclime")
+S3method("print","fastclime_state")
 
 
